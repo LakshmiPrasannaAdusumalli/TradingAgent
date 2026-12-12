@@ -1,0 +1,8 @@
+httpx==0.27.0
+rich==13.9.4
+numpy==2.1.3
+python-dotenv==1.0.1
+flask>=3.0.0
+gunicorn>=21.0.0
+# anthropic>=0.34.0   # optional: only needed for screenshot parsing
+# dhanhq              # NOT needed — dhan_api.py uses httpx directly

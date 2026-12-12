@@ -1,0 +1,9 @@
+.env
+session.json
+history.json
+token_override.txt
+__pycache__/
+*.pyc
+*.pyo
+libs/
+*.log
