@@ -361,7 +361,7 @@ def _background_loop():
         except Exception as e:
             with _lock:
                 _state["error"] = str(e)
-        time.sleep(7)
+        time.sleep(8)
 
 
 # ------------------------------------------------------------------ #
