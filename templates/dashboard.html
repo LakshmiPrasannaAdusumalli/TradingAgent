@@ -1,1 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Trading Dashboard</title>
+<style>
+:root{
+  --bg:#0d1117;--bg2:#161b22;--bg3:#21262d;
+  --border:#30363d;--text:#c9d1d9;--muted:#8b949e;
+  --green:#3fb950;--red:#f85149;--yellow:#d29922;--blue:#58a6ff;
+  font-family:'Segoe UI',system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);color:var(--text);min-height:100vh;}
 
+.topbar{background:var(--bg2);border-bottom:1px solid var(--border);
+  padding:.5rem 1.4rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;}
+.topbar h1{font-size:1rem;font-weight:600;color:var(--blue);}
+.topbar a{color:var(--muted);font-size:.82rem;text-decoration:none;}
+.topbar a:hover{color:var(--blue);}
+
+.content{max-width:1200px;margin:0 auto;padding:1rem 1.2rem;}
+
+/* Summary tiles */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:.8rem;margin-bottom:1.2rem;}
+@media(max-width:700px){.tiles{grid-template-columns:repeat(2,1fr);}}
+.tile{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:.9rem 1rem;}
+.tile-label{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;}
+.tile-value{font-size:1.5rem;font-weight:700;margin-top:.2rem;}
+.pos{color:var(--green);}
+.neg{color:var(--red);}
+.neu{color:var(--blue);}
+
+/* Chart */
+.chart-wrap{background:var(--bg2);border:1px solid var(--border);border-radius:10px;
+  padding:1rem;margin-bottom:1.2rem;}
+.chart-wrap h3{font-size:.82rem;font-weight:600;text-transform:uppercase;
+  letter-spacing:.05em;color:var(--muted);margin-bottom:.8rem;}
+.bar-chart{display:flex;align-items:flex-end;gap:4px;height:140px;overflow-x:auto;}
+.bar-col{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:36px;}
+.bar-col .bar{width:28px;border-radius:3px 3px 0 0;min-height:2px;transition:height .3s;}
+.bar-col .bar.profit{background:var(--green);}
+.bar-col .bar.loss{background:var(--red);}
+.bar-col .bar-label{font-size:.62rem;color:var(--muted);text-align:center;white-space:nowrap;}
+.bar-col .bar-val{font-size:.65rem;font-weight:600;text-align:center;}
+
+/* Table */
+.card{background:var(--bg2);border:1px solid var(--border);border-radius:10px;overflow:hidden;}
+.card-header{padding:.5rem .9rem;border-bottom:1px solid var(--border);}
+.card-header h3{font-size:.82rem;font-weight:600;text-transform:uppercase;
+  letter-spacing:.05em;color:var(--muted);}
+table{width:100%;border-collapse:collapse;font-size:.82rem;}
+th{text-align:left;color:var(--muted);padding:.45rem .8rem;
+  border-bottom:1px solid var(--border);font-weight:500;}
+td{padding:.4rem .8rem;border-bottom:1px solid var(--bg3);}
+tr:last-child td{border:none;}
+tr:hover td{background:var(--bg3);}
+.pnl-pos{color:var(--green);font-weight:600;}
+.pnl-neg{color:var(--red);font-weight:600;}
+.badge{padding:.1rem .4rem;border-radius:4px;font-size:.7rem;font-weight:600;}
+.badge-paper{background:#2a1f00;color:#f0a500;border:1px solid #6b4a00;}
+.badge-live{background:#1a2a3d;color:var(--blue);border:1px solid #2a4a6b;}
+.badge-today{background:#0d2a1a;color:var(--green);border:1px solid #1a5a30;animation:pulse 2s infinite;}
+@keyframes pulse{0%,100%{opacity:1;}50%{opacity:.6;}}
+.empty{color:var(--muted);padding:1.5rem;text-align:center;font-size:.85rem;}
+.unr{color:var(--muted);font-size:.75rem;}
+
+/* Detail expand */
+details summary{cursor:pointer;list-style:none;color:var(--muted);font-size:.75rem;}
+details summary::-webkit-details-marker{display:none;}
+.trade-detail{margin-top:.4rem;padding:.4rem .6rem;background:var(--bg3);
+  border-radius:6px;font-size:.75rem;}
+.trade-row{display:flex;gap:1.2rem;padding:.2rem 0;border-bottom:1px solid var(--border);}
+.trade-row:last-child{border:none;}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <h1>Trading Dashboard</h1>
+  <div style="display:flex;gap:.7rem;align-items:center;">
+    <span id="last-updated" style="font-size:.75rem;color:var(--muted);"></span>
+    <button onclick="exportHistory()" style="font-size:.75rem;">⬇ Export</button>
+    <label style="font-size:.75rem;background:var(--bg3);border:1px solid var(--border);
+      color:var(--text);padding:.25rem .6rem;border-radius:5px;cursor:pointer;">
+      ⬆ Import
+      <input type="file" accept=".json" onchange="importHistory(event)" style="display:none;">
+    </label>
+    <a href="/">← Signal Board</a>
+  </div>
+</div>
+
+<div class="content">
+
+  <!-- Summary tiles -->
+  <div class="tiles">
+    <div class="tile">
+      <div class="tile-label">Total P&amp;L</div>
+      <div class="tile-value neu" id="total-pnl">—</div>
+    </div>
+    <div class="tile">
+      <div class="tile-label">Trading Days</div>
+      <div class="tile-value neu" id="total-days">—</div>
+    </div>
+    <div class="tile">
+      <div class="tile-label">Win Days</div>
+      <div class="tile-value" id="win-days">—</div>
+    </div>
+    <div class="tile">
+      <div class="tile-label">Win Rate</div>
+      <div class="tile-value" id="win-rate">—</div>
+    </div>
+  </div>
+
+  <!-- Bar chart -->
+  <div class="chart-wrap">
+    <h3>Daily P&amp;L</h3>
+    <div class="bar-chart" id="bar-chart">
+      <div class="empty">No data yet</div>
+    </div>
+  </div>
+
+  <!-- History table -->
+  <div class="card">
+    <div class="card-header"><h3>Daily History</h3></div>
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Realised P&amp;L</th>
+          <th>Unrealised</th>
+          <th>Trades</th>
+          <th>Open</th>
+          <th>Wins</th>
+          <th>Losses</th>
+          <th>Win %</th>
+          <th>Mode</th>
+          <th>Detail</th>
+        </tr>
+      </thead>
+      <tbody id="history-body">
+        <tr><td colspan="10" class="empty">No trading history yet — trades appear here live during the session.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+</div>
+
+<script>
+async function load(){
+  const r = await fetch('/api/history');
+  const data = await r.json();
+  render(data.reverse()); // most recent first
+}
+
+function render(history){
+  document.getElementById('last-updated').textContent =
+    'Updated: ' + new Date().toLocaleTimeString();
+
+  if(!history.length) return;
+
+  // Summary — use realised_pnl for all days; today also adds unrealised
+  const totalPnl  = history.reduce((s,d) => s + d.realised_pnl + (d.unrealised_pnl||0), 0);
+  const winDays   = history.filter(d => d.realised_pnl > 0).length;
+  const totalDays = history.length;
+  const winRate   = totalDays ? Math.round(winDays / totalDays * 100) : 0;
+
+  const tpEl = document.getElementById('total-pnl');
+  tpEl.textContent = (totalPnl >= 0 ? '+' : '') + totalPnl.toFixed(0);
+  tpEl.className   = 'tile-value ' + (totalPnl > 0 ? 'pos' : totalPnl < 0 ? 'neg' : 'neu');
+
+  document.getElementById('total-days').textContent = totalDays;
+
+  const wdEl = document.getElementById('win-days');
+  wdEl.textContent = winDays;
+  wdEl.className   = 'tile-value ' + (winDays > 0 ? 'pos' : 'neu');
+
+  const wrEl = document.getElementById('win-rate');
+  wrEl.textContent = winRate + '%';
+  wrEl.className   = 'tile-value ' + (winRate >= 50 ? 'pos' : 'neg');
+
+  // Bar chart — use total (realised + unrealised) for today
+  const chartData = [...history].reverse();
+  const maxAbs    = Math.max(...chartData.map(d => Math.abs(d.realised_pnl + (d.unrealised_pnl||0))), 1);
+  const barChart  = document.getElementById('bar-chart');
+  barChart.innerHTML = chartData.map(d => {
+    const total  = d.realised_pnl + (d.unrealised_pnl||0);
+    const pct    = Math.round(Math.abs(total) / maxAbs * 120);
+    const isPos  = total >= 0;
+    const label  = d.live ? 'Today' : d.date.slice(5);
+    return `<div class="bar-col">
+      <div class="bar-val" style="color:${isPos?'var(--green)':'var(--red)'};">
+        ${isPos?'+':''}${(total/1000).toFixed(1)}k
+      </div>
+      <div class="bar ${isPos?'profit':'loss'}" style="height:${Math.max(pct,2)}px;${d.live?'opacity:.7;':''}"></div>
+      <div class="bar-label">${label}</div>
+    </div>`;
+  }).join('');
+
+  // Table
+  const tbody = document.getElementById('history-body');
+  tbody.innerHTML = history.map(d => {
+    const pnl  = d.realised_pnl;
+    const unr  = d.unrealised_pnl || 0;
+    const wr   = d.trades ? Math.round(d.wins / d.trades * 100) : 0;
+    const detail = (d.detail || []).map(t =>
+      `<div class="trade-row">
+        <span>${t.time||'—'}</span>
+        <span style="font-weight:600;">${t.side||'?'}</span>
+        <span>Fill: ${t.fill||0}</span>
+        <span style="color:${t.pnl>=0?'var(--green)':'var(--red)'};">${t.pnl>=0?'+':''}${(t.pnl||0).toFixed(0)}</span>
+        <span style="color:var(--muted);font-size:.7rem;">${t.status||''}</span>
+      </div>`
+    ).join('');
+    const unrCell = unr !== 0
+      ? `<span style="color:${unr>0?'var(--green)':'var(--red)'};">${unr>0?'+':''}${unr.toFixed(0)}</span>`
+      : `<span class="unr">—</span>`;
+    const modeBadge = d.live
+      ? `<span class="badge badge-today">● LIVE</span>`
+      : `<span class="badge ${d.paper?'badge-paper':'badge-live'}">${d.paper?'PAPER':'LIVE'}</span>`;
+    return `<tr${d.live?' style="background:rgba(63,185,80,.04);"':''}>
+      <td style="font-weight:500;">${d.live ? '<b>Today</b>' : d.date}</td>
+      <td class="${pnl>=0?'pnl-pos':'pnl-neg'}">${pnl>=0?'+':''}${pnl.toFixed(0)}</td>
+      <td>${unrCell}</td>
+      <td>${d.trades||0}</td>
+      <td style="color:var(--blue);">${d.open||0}</td>
+      <td style="color:var(--green);">${d.wins||0}</td>
+      <td style="color:var(--red);">${d.losses||0}</td>
+      <td style="color:${wr>=50?'var(--green)':'var(--red)'};">${d.trades?wr+'%':'—'}</td>
+      <td>${modeBadge}</td>
+      <td>${detail ? `<details><summary>▸ ${d.trades} trades${d.open?` + ${d.open} open`:''}</summary>
+        <div class="trade-detail">${detail}</div></details>` : '—'}</td>
+    </tr>`;
+  }).join('');
+}
+
+load();
+setInterval(load, 30000);
+
+function exportHistory(){
+  fetch('/api/history')
+    .then(r => r.json())
+    .then(data => {
+      // Export only saved days (exclude the live "today" row)
+      const saved = data.filter(d => !d.live);
+      const blob = new Blob([JSON.stringify(saved, null, 2)], {type:'application/json'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'trading_history_' + new Date().toISOString().slice(0,10) + '.json';
+      a.click();
+    });
+}
+
+async function importHistory(e){
+  const file = e.target.files[0];
+  if(!file) return;
+  const text = await file.text();
+  let data;
+  try { data = JSON.parse(text); } catch{ alert('Invalid JSON file'); return; }
+  if(!Array.isArray(data)){ alert('File must be a JSON array'); return; }
+  if(!confirm(`Import ${data.length} history entries? This will overwrite existing history.`)) return;
+  const r = await fetch('/api/history/import', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(data)
+  });
+  const d = await r.json();
+  if(d.ok) { alert(`Imported ${d.entries} entries`); load(); }
+  else alert('Import failed: ' + d.error);
+  e.target.value = '';
+}
+</script>
+</body>
+</html>

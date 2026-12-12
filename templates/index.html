@@ -1,1 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>OC Signal Agent</title>
+<style>
+:root{
+  --bg:#0d1117;--bg2:#161b22;--bg3:#21262d;
+  --border:#30363d;--text:#c9d1d9;--muted:#8b949e;
+  --green:#3fb950;--red:#f85149;--yellow:#d29922;--blue:#58a6ff;--purple:#bc8cff;
+  --bull:#3fb950;--bear:#f85149;--neutral:#58a6ff;--caution:#d29922;
+  font-family:'Segoe UI',system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);color:var(--text);min-height:100vh;}
+.topbar{background:var(--bg2);border-bottom:1px solid var(--border);padding:.5rem 1.2rem;
+  display:flex;align-items:center;justify-content:space-between;gap:1rem;}
+.topbar h1{font-size:1rem;font-weight:600;color:var(--blue);}
+.topbar .meta{font-size:.78rem;color:var(--muted);}
+.topbar button{background:var(--bg3);border:1px solid var(--border);color:var(--text);
+  padding:.3rem .8rem;border-radius:6px;cursor:pointer;font-size:.8rem;}
+.topbar button:hover{background:var(--border);}
 
+/* Signal pill */
+.pill{display:inline-flex;align-items:center;gap:.35rem;padding:.2rem .7rem;
+  border-radius:999px;font-size:.82rem;font-weight:600;}
+.pill.BUY{background:#1a3826;color:var(--green);border:1px solid #2a5a3a;}
+.pill.SELL{background:#3d1a1a;color:var(--red);border:1px solid #6b2a2a;}
+.pill.NEUTRAL{background:#1a2a3d;color:var(--blue);border:1px solid #2a4a6b;}
+.pill.HIGH{background:#2a3d1a;color:#8bc34a;}
+.pill.MEDIUM{background:#3d2a1a;color:var(--yellow);}
+.pill.LOW{background:#1f2d3d;color:var(--muted);}
+
+/* Layout */
+.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:.8rem;padding:.8rem;max-width:1600px;}
+@media(max-width:1200px){.grid{grid-template-columns:1fr 1fr;}}
+@media(max-width:700px){.grid{grid-template-columns:1fr;}}
+.card{background:var(--bg2);border:1px solid var(--border);border-radius:10px;overflow:hidden;}
+.card-header{padding:.5rem .9rem;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;}
+.card-header h3{font-size:.82rem;font-weight:600;text-transform:uppercase;
+  letter-spacing:.05em;color:var(--muted);}
+.card-body{padding:.8rem .9rem;}
+
+/* Signal section */
+.signal-hero{display:flex;align-items:center;gap:1rem;padding:.8rem 0;}
+.signal-hero .main-signal{font-size:2rem;font-weight:700;}
+.signal-hero .BUY{color:var(--green);}
+.signal-hero .SELL{color:var(--red);}
+.signal-hero .NEUTRAL{color:var(--blue);}
+.signal-hero .metrics{display:flex;flex-direction:column;gap:.3rem;}
+
+.bullets{list-style:none;}
+.bullets li{padding:.3rem 0;border-bottom:1px solid var(--bg3);font-size:.82rem;
+  display:flex;align-items:center;gap:.5rem;}
+.bullets li:last-child{border:none;}
+.btype{width:.5rem;height:.5rem;border-radius:50%;flex-shrink:0;}
+.btype.BULLISH{background:var(--green);}
+.btype.BEARISH{background:var(--red);}
+.btype.POSITIVE{background:var(--blue);}
+.btype.CAUTION{background:var(--yellow);}
+.btype.NEUTRAL,.btype.INFO{background:var(--muted);}
+
+/* OI changes table */
+.oi-table{width:100%;border-collapse:collapse;font-size:.8rem;}
+.oi-table th{text-align:left;color:var(--muted);padding:.3rem .4rem;
+  border-bottom:1px solid var(--border);font-weight:500;}
+.oi-table td{padding:.3rem .4rem;border-bottom:1px solid var(--bg3);}
+.oi-table tr:last-child td{border:none;}
+.chg-pos{color:var(--red);}   /* CE building = bearish */
+.chg-neg{color:var(--green);} /* CE covering = bullish */
+.pe-neg{color:var(--red);}    /* PE floor weakening */
+.pe-pos{color:var(--green);}  /* PE floor growing */
+
+/* Top OI table */
+.top-table{width:100%;border-collapse:collapse;font-size:.8rem;}
+.top-table th{color:var(--muted);padding:.25rem .4rem;border-bottom:1px solid var(--border);
+  font-weight:500;text-align:right;}
+.top-table th:first-child{text-align:left;}
+.top-table td{padding:.25rem .4rem;text-align:right;border-bottom:1px solid var(--bg3);}
+.top-table td:first-child{text-align:left;font-weight:500;}
+.top-table tr:last-child td{border:none;}
+.atm-row td{background:var(--bg3);color:var(--blue);}
+.bar{background:var(--bg3);border-radius:3px;height:6px;min-width:20px;display:inline-block;}
+.bar-ce{background:#3d7a5a;}
+.bar-pe{background:#7a3d3d;}
+
+/* Positions */
+.pos-card{background:var(--bg3);border:1px solid var(--border);border-radius:8px;
+  padding:.7rem;margin-bottom:.6rem;}
+.pos-card:last-child{margin-bottom:0;}
+.pos-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:.4rem;}
+.pos-symbol{font-weight:600;font-size:.9rem;}
+.pos-pnl{font-size:.9rem;font-weight:600;}
+.pnl-pos{color:var(--green);}
+.pnl-neg{color:var(--red);}
+.pos-meta{font-size:.75rem;color:var(--muted);display:flex;gap:.8rem;flex-wrap:wrap;}
+.sl-tag{color:var(--red);}
+.tgt-tag{color:var(--green);}
+.tag-badge{padding:.1rem .4rem;border-radius:4px;font-size:.7rem;font-weight:600;}
+.tag-WEEKLY_PE{background:#1a1a3d;color:var(--purple);}
+.tag-INTRADAY{background:#1a2a1a;color:var(--green);}
+
+/* Alert bar */
+.alert-bar{background:#2a1a1a;border:1px solid #6b2a2a;border-radius:6px;
+  padding:.4rem .8rem;margin-bottom:.5rem;font-size:.8rem;color:var(--red);}
+.alert-bar.info{background:#1a2a3d;border-color:#2a4a6b;color:var(--blue);}
+
+/* Add position form */
+.form-row{display:flex;gap:.5rem;align-items:flex-end;flex-wrap:wrap;margin-top:.8rem;}
+.form-group{display:flex;flex-direction:column;gap:.2rem;}
+.form-group label{font-size:.72rem;color:var(--muted);}
+.form-group input, .form-group select{background:var(--bg);border:1px solid var(--border);
+  color:var(--text);padding:.3rem .5rem;border-radius:5px;font-size:.82rem;width:7rem;}
+.form-group input:focus,.form-group select:focus{outline:none;border-color:var(--blue);}
+.form-group select{width:auto;}
+.btn-add{background:#1a3826;color:var(--green);border:1px solid #2a5a3a;
+  padding:.35rem .9rem;border-radius:6px;cursor:pointer;font-size:.82rem;font-weight:600;}
+.btn-add:hover{background:#2a5a3a;}
+.btn-close{background:transparent;border:none;color:var(--muted);cursor:pointer;
+  font-size:.85rem;padding:.1rem .3rem;border-radius:4px;}
+.btn-close:hover{color:var(--red);}
+
+/* Signal log */
+.log-line{padding:.25rem .4rem;border-bottom:1px solid var(--bg3);font-size:.78rem;}
+.log-line:last-child{border:none;}
+.log-ts{color:var(--muted);margin-right:.5rem;}
+.log-BUY{color:var(--green);}
+.log-SELL{color:var(--red);}
+.log-NEUTRAL{color:var(--muted);}
+
+/* Synth premium meter */
+.prem-meter{position:relative;height:8px;background:var(--bg3);border-radius:4px;margin:.4rem 0;}
+.prem-fill{height:100%;border-radius:4px;transition:width .4s;}
+.prem-fill.pos{background:var(--green);}
+.prem-fill.neg{background:var(--red);}
+.prem-label{font-size:.78rem;color:var(--muted);}
+
+/* Screenshot drop zone */
+.dropzone{border:2px dashed var(--border);border-radius:8px;padding:1.5rem;
+  text-align:center;cursor:pointer;transition:border .2s;font-size:.82rem;color:var(--muted);}
+.dropzone:hover,.dropzone.drag-over{border-color:var(--blue);color:var(--blue);}
+.dropzone input{display:none;}
+
+.log-TARGET_HIT{color:#f0a500;font-weight:600;}
+.log-SL_HIT{color:var(--red);}
+
+/* Spinner */display:inline-block;width:14px;height:14px;border:2px solid var(--border);
+  border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite;vertical-align:middle;}
+@keyframes spin{to{transform:rotate(360deg);}}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <h1>OC Signal Agent</h1>
+  <div style="display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;">
+    <span id="paper-badge" style="display:none;background:#2a1f00;color:#f0a500;border:1px solid #6b4a00;
+      padding:.15rem .5rem;border-radius:4px;font-size:.75rem;font-weight:700;letter-spacing:.05em;">PAPER</span>
+    <span id="spot-display" class="meta">Spot: —</span>
+    <span id="prem-display" class="meta">Synth: —</span>
+    <span id="update-display" class="meta">Updated: —</span>
+    <span id="session-pnl" style="font-size:.82rem;font-weight:600;"></span>
+    <span id="unrealised-pnl" style="font-size:.78rem;color:var(--muted);"></span>
+    <button onclick="forceRefresh()">⟳ Refresh</button>
+    <a href="/dashboard" style="font-size:.78rem;color:var(--muted);text-decoration:none;padding:.25rem .5rem;
+       background:var(--bg3);border:1px solid var(--border);border-radius:5px;">📊 Dashboard</a>
+    <button onclick="document.getElementById('token-modal').style.display='flex'"
+      style="font-size:.75rem;color:var(--muted);">🔑 Token</button>
+    <!-- Auto-trade toggle -->
+    <label style="display:flex;align-items:center;gap:.4rem;cursor:pointer;font-size:.82rem;user-select:none;">
+      <div id="at-toggle" onclick="toggleAutoTrade()"
+        style="width:36px;height:20px;border-radius:10px;background:var(--bg3);border:1px solid var(--border);
+               position:relative;cursor:pointer;transition:background .2s;">
+        <div id="at-knob" style="width:16px;height:16px;border-radius:50%;background:var(--muted);
+             position:absolute;top:1px;left:1px;transition:all .2s;"></div>
+      </div>
+      <span id="at-label" style="color:var(--muted);">Auto OFF</span>
+    </label>
+  </div>
+</div>
+
+<div class="grid">
+
+  <!-- Signal Card -->
+  <div class="card" style="grid-row:span 2;">
+    <div class="card-header">
+      <h3>Signal</h3>
+      <span id="conf-pill" class="pill NEUTRAL">—</span>
+    </div>
+    <div class="card-body">
+      <div class="signal-hero">
+        <div id="main-signal" class="main-signal NEUTRAL">—</div>
+        <div class="metrics">
+          <div style="font-size:1.1rem;font-weight:700;color:var(--text);margin-bottom:.2rem;">
+            NIFTY <span id="signal-cmp" style="color:var(--blue);">—</span>
+          </div>
+          <div>
+            <span class="prem-label">Synth Premium</span>
+            <span id="prem-val" style="margin-left:.4rem;font-weight:600;"></span>
+          </div>
+          <div class="prem-meter"><div id="prem-fill" class="prem-fill pos" style="width:50%;"></div></div>
+          <div style="font-size:.75rem;color:var(--muted);">
+            OI Range: <span id="range-lo">—</span> – <span id="range-hi">—</span>
+          </div>
+          <div style="font-size:.75rem;margin-top:.15rem;">
+            <span style="color:var(--muted);">Week: </span>
+            <span id="week-low" style="color:var(--red);">—</span>
+            <span style="color:var(--muted);"> – </span>
+            <span id="week-high" style="color:var(--green);">—</span>
+          </div>
+        </div>
+      </div>
+
+      <ul id="bullets" class="bullets">
+        <li><span class="btype INFO"></span><span>Waiting for data…</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- OI Changes -->
+  <div class="card">
+    <div class="card-header"><h3>OI Changes</h3></div>
+    <div class="card-body" style="padding:.6rem .4rem;">
+      <table class="oi-table">
+        <thead>
+          <tr><th>Strike</th><th>Side</th><th>Prev</th><th>Now</th><th>Chg</th><th>Signal</th></tr>
+        </thead>
+        <tbody id="oi-changes-body">
+          <tr><td colspan="6" style="color:var(--muted);padding:.5rem;">Waiting…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Top OI Walls -->
+  <div class="card">
+    <div class="card-header"><h3>OI Walls</h3></div>
+    <div class="card-body" style="padding:.6rem .4rem;">
+      <table class="top-table">
+        <thead>
+          <tr>
+            <th>CE Strike</th><th>OI (L)</th>
+            <th style="width:2rem;"></th>
+            <th>PE Strike</th><th>OI (L)</th>
+          </tr>
+        </thead>
+        <tbody id="top-oi-body">
+          <tr><td colspan="5" style="color:var(--muted);padding:.5rem;">Waiting…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Positions -->
+  <div class="card">
+    <div class="card-header">
+      <h3>Positions</h3>
+      <span id="pnl-total" style="font-size:.85rem;font-weight:600;"></span>
+    </div>
+    <div class="card-body">
+      <div id="agent-trades-list"></div>
+      <div id="alerts-container"></div>
+      <div id="positions-list"></div>
+
+      <!-- Add position form -->
+      <details style="margin-top:.7rem;">
+        <summary style="cursor:pointer;font-size:.8rem;color:var(--blue);">+ Add Position</summary>
+        <div class="form-row" style="margin-top:.5rem;">
+          <div class="form-group">
+            <label>Symbol</label>
+            <input id="f-symbol" placeholder="25900 CE" style="width:9rem;"/>
+          </div>
+          <div class="form-group">
+            <label>Buy Price</label>
+            <input id="f-buy" type="number" step="0.5" placeholder="194"/>
+          </div>
+          <div class="form-group">
+            <label>SL</label>
+            <input id="f-sl" type="number" step="0.5" placeholder="175"/>
+          </div>
+          <div class="form-group">
+            <label>Target</label>
+            <input id="f-tgt" type="number" step="0.5" placeholder="265"/>
+          </div>
+          <div class="form-group">
+            <label>Type</label>
+            <select id="f-tag">
+              <option value="INTRADAY">Intraday</option>
+              <option value="WEEKLY_PE">Weekly PE Sell</option>
+            </select>
+          </div>
+          <button class="btn-add" onclick="addPosition()">Add</button>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <!-- Signal Log — takes the slot where Screenshot Analysis was -->
+  <div class="card" style="grid-column:span 1;">
+    <div class="card-header"><h3>Signal Log</h3></div>
+    <div class="card-body" style="padding:.4rem;">
+      <div id="signal-log" style="max-height:380px;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- Executed Orders -->
+  <div class="card" style="grid-column:span 3;">
+    <div class="card-header">
+      <h3>Executed Orders</h3>
+      <div style="display:flex;gap:.5rem;">
+        <button class="btn-add" onclick="manualOrder('CE')" style="background:#1a3826;border-color:#2a5a3a;">▲ BUY CE</button>
+        <button class="btn-add" onclick="manualOrder('PE')" style="background:#3d1a1a;border-color:#6b2a2a;color:var(--red);">▼ BUY PE</button>
+        <button class="btn-close" onclick="exitTrade('CE')" style="color:var(--muted);border:1px solid var(--border);padding:.2rem .5rem;border-radius:4px;">Exit CE</button>
+        <button class="btn-close" onclick="exitTrade('PE')" style="color:var(--muted);border:1px solid var(--border);padding:.2rem .5rem;border-radius:4px;">Exit PE</button>
+        <button id="dfd-btn" onclick="doneForDay()"
+          style="background:#2a1a00;color:#f0a500;border:1px solid #6b4a00;padding:.2rem .7rem;
+                 border-radius:4px;cursor:pointer;font-size:.8rem;font-weight:600;">
+          ⏹ Done for Day
+        </button>
+      </div>
+    </div>
+    <div class="card-body" style="padding:.6rem .4rem;">
+      <table class="oi-table" id="orders-table">
+        <thead>
+          <tr><th>Time</th><th>Type</th><th>Direction</th><th>Qty</th><th>Fill</th><th>Net P/L</th><th>Status</th></tr>
+        </thead>
+        <tbody id="orders-body">
+          <tr><td colspan="7" style="color:var(--muted);">No orders placed yet</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ------------------------------------------------------------------ //
+// State
+// ------------------------------------------------------------------ //
+let state = {};
+let positions = [];
+let alerts = [];
+let autoTradeEnabled = false;
+
+// ------------------------------------------------------------------ //
+// Polling
+// ------------------------------------------------------------------ //
+async function fetchState(){
+  try{
+    const r = await fetch('/api/state');
+    const d = await r.json();
+    state = d;
+    render(d);
+  }catch(e){ console.warn('fetch failed',e); }
+}
+
+setInterval(fetchState, 3000);   // poll UI every 3 s
+fetchState();
+
+// ------------------------------------------------------------------ //
+// Render
+// ------------------------------------------------------------------ //
+function render(d){
+  // Topbar
+  if(d.spot) document.getElementById('spot-display').textContent =
+    'Spot: ' + d.spot.toFixed(2);
+  if(d.spot) document.getElementById('signal-cmp').textContent =
+    d.spot.toFixed(2);
+  if(d.synth_premium !== undefined){
+    const sp = d.synth_premium;
+    document.getElementById('prem-display').textContent =
+      'Synth: ' + (sp >= 0 ? '+' : '') + sp.toFixed(1);
+  }
+  if(d.last_update) document.getElementById('update-display').textContent =
+    'Updated: ' + d.last_update;
+
+  // Done for Day indicator
+  const dfdBtn = document.getElementById('dfd-btn');
+  if(d.done_for_day){
+    dfdBtn.textContent  = '⏹ Done for Day';
+    dfdBtn.style.background   = '#3d0000';
+    dfdBtn.style.color        = 'var(--red)';
+    dfdBtn.style.borderColor  = '#6b0000';
+    dfdBtn.disabled = true;
+    document.getElementById('paper-badge').style.display = 'none';
+  }
+
+  // Paper mode badge
+  document.getElementById('paper-badge').style.display =
+    (d.paper_mode && !d.done_for_day) ? '' : 'none';
+
+  // Session P&L (realised)
+  if(d.session_pnl !== undefined){
+    const pnlEl = document.getElementById('session-pnl');
+    const v = d.session_pnl;
+    pnlEl.textContent = 'P&L: ' + (v >= 0 ? '+' : '') + v.toFixed(0);
+    pnlEl.style.color = v >= 0 ? 'var(--green)' : 'var(--red)';
+  }
+
+  // Unrealised P&L (open paper trades)
+  const upnlEl = document.getElementById('unrealised-pnl');
+  if(d.unrealised_pnl !== undefined && d.unrealised_pnl !== 0){
+    const uv = d.unrealised_pnl;
+    upnlEl.textContent = 'Open: ' + (uv >= 0 ? '+' : '') + uv.toFixed(0);
+    upnlEl.style.color = uv >= 0 ? 'var(--green)' : 'var(--red)';
+  } else {
+    upnlEl.textContent = '';
+  }
+
+  // Auto-trade toggle sync from server
+  if(d.auto_trade !== undefined) _setAutoToggleUI(d.auto_trade);
+
+  if(d.error){
+    document.getElementById('update-display').textContent = 'Error: ' + d.error;
+    return;
+  }
+
+  const sig = d.signal || {};
+
+  // Main signal
+  const ms = document.getElementById('main-signal');
+  ms.textContent = sig.overall || '—';
+  ms.className   = 'main-signal ' + (sig.overall || 'NEUTRAL');
+
+  // Confidence pill
+  const cp = document.getElementById('conf-pill');
+  cp.textContent = (sig.overall || 'NEUTRAL') + ' · ' + (sig.confidence || 'LOW');
+  cp.className   = 'pill ' + (sig.confidence || 'LOW');
+
+  // Synth premium meter
+  const lev = sig.levels || {};
+  const sp  = lev.synth_premium || 0;
+  document.getElementById('prem-val').textContent =
+    (sp >= 0 ? '+' : '') + sp.toFixed(1) + ' pts';
+  const fill = document.getElementById('prem-fill');
+  const pct  = Math.min(100, Math.max(0, (sp + 20) / 40 * 100));
+  fill.style.width = pct + '%';
+  fill.className   = 'prem-fill ' + (sp >= 0 ? 'pos' : 'neg');
+
+  // Range
+  if(lev.range_lo) document.getElementById('range-lo').textContent = lev.range_lo;
+  if(lev.range_hi) document.getElementById('range-hi').textContent = lev.range_hi;
+  if(d.week_high)  document.getElementById('week-high').textContent = d.week_high.toFixed(2);
+  if(d.week_low)   document.getElementById('week-low').textContent  = d.week_low.toFixed(2);
+
+  // Bullets
+  const bul = document.getElementById('bullets');
+  if(sig.bullets && sig.bullets.length){
+    bul.innerHTML = sig.bullets.map(b =>
+      `<li><span class="btype ${b.type}"></span><span>${b.text}</span></li>`
+    ).join('');
+  }
+
+  // OI changes
+  const tbody = document.getElementById('oi-changes-body');
+  if(sig.oi_changes && sig.oi_changes.length){
+    tbody.innerHTML = sig.oi_changes.map(c => {
+      const isPos = c.change > 0;
+      const side  = c.side;
+      let cls = '';
+      if(side === 'CE') cls = isPos ? 'chg-pos' : 'chg-neg';
+      else              cls = isPos ? 'pe-pos'  : 'pe-neg';
+      return `<tr>
+        <td>${c.strike}</td>
+        <td>${side}</td>
+        <td>${c.prev.toFixed(1)}</td>
+        <td>${c.curr.toFixed(1)}</td>
+        <td class="${cls}">${isPos ? '+' : ''}${c.change.toFixed(1)}L</td>
+        <td style="font-size:.72rem;">${c.signal || '—'}</td>
+      </tr>`;
+    }).join('');
+  } else {
+    tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted);">No significant OI changes</td></tr>';
+  }
+
+  // Top OI walls
+  const topBody = document.getElementById('top-oi-body');
+  if(d.top_oi){
+    const ce = d.top_oi.top_ce || [];
+    const pe = d.top_oi.top_pe || [];
+    const rows = Math.max(ce.length, pe.length);
+    if(rows){
+      const maxCE = ce.length ? Math.max(...ce.map(x=>x[1])) : 1;
+      const maxPE = pe.length ? Math.max(...pe.map(x=>x[1])) : 1;
+      let html = '';
+      for(let i=0;i<rows;i++){
+        const c = ce[i], p = pe[i];
+        const cBar = c ? `<span class="bar bar-ce" style="width:${Math.round(c[1]/maxCE*50)}px;"></span>` : '';
+        const pBar = p ? `<span class="bar bar-pe" style="width:${Math.round(p[1]/maxPE*50)}px;"></span>` : '';
+        html += `<tr>
+          <td>${c ? c[0] : ''}</td>
+          <td>${c ? c[1].toFixed(1) + 'L ' + cBar : ''}</td>
+          <td></td>
+          <td>${p ? p[0] : ''}</td>
+          <td>${p ? p[1].toFixed(1) + 'L ' + pBar : ''}</td>
+        </tr>`;
+      }
+      topBody.innerHTML = html;
+    }
+  }
+
+  // Positions (includes agent open trades)
+  renderPositions(d.positions, d.open_trades || []);
+
+  // Orders history table only
+  renderOrders(d.orders || []);
+
+  // Signal log
+  const logEl = document.getElementById('signal-log');
+  if(d.signal_log && d.signal_log.length){
+    logEl.innerHTML = [...d.signal_log].reverse().map(l =>
+      `<div class="log-line">
+        <span class="log-ts">${l.ts}</span>
+        <span class="log-${l.overall}">${l.overall}</span>
+        <span style="color:var(--muted);font-size:.7rem;margin-left:.4rem;">${l.confidence}</span>
+        <span style="margin-left:.4rem;">${l.text}</span>
+      </div>`
+    ).join('');
+  }
+}
+
+// ------------------------------------------------------------------ //
+// Positions render
+// ------------------------------------------------------------------ //
+function renderPositions(pos, openTrades){
+  if(!pos) return;
+
+  // Agent open trades (paper/live) at the top of Positions
+  const agentEl = document.getElementById('agent-trades-list');
+  if(openTrades && openTrades.length){
+    agentEl.innerHTML = openTrades.map(t => {
+      const upnl      = t.unrealised_pnl || 0;
+      const paperTag  = t.paper
+        ? '<span style="background:#2a1f00;color:#f0a500;border:1px solid #6b4a00;padding:.1rem .3rem;border-radius:3px;font-size:.68rem;font-weight:700;">PAPER</span>'
+        : '<span style="background:#1a2a3d;color:var(--blue);border:1px solid #2a4a6b;padding:.1rem .3rem;border-radius:3px;font-size:.68rem;font-weight:700;">LIVE</span>';
+      const ltpStr    = t.current_ltp ? `LTP: <b>${t.current_ltp.toFixed(1)}</b>` : '';
+      const volNote   = t.vol_note ? `<span style="color:var(--muted);">${t.vol_note}</span>` : '';
+      return `<div class="pos-card" style="margin-bottom:.5rem;border-color:${upnl>=0?'#2a5a3a':'#6b2a2a'};">
+        <div class="pos-header">
+          <span class="pos-symbol">${t.side} Option ${paperTag}</span>
+          <span class="pos-pnl ${upnl>=0?'pnl-pos':'pnl-neg'}">${upnl>=0?'+':''}${upnl.toFixed(0)}</span>
+        </div>
+        <div class="pos-meta">
+          <span>Entry: <b>${t.entry_price}</b></span>
+          <span>${ltpStr}</span>
+          <span style="color:var(--green);">Tgt: <b>${t.target_price||'—'}</b></span>
+          <span style="color:var(--red);">SL: <b>${t.sl_trigger}</b></span>
+          <span>Qty: ${t.qty}</span>
+          <span>${t.time}</span>
+          ${volNote}
+        </div>
+      </div>`;
+    }).join('');
+  } else {
+    agentEl.innerHTML = '';
+  }
+
+  const list = document.getElementById('positions-list');
+  const open = (pos.positions || []).filter(p => p.status === 'OPEN');
+
+  // Alerts
+  const alertsEl = document.getElementById('alerts-container');
+  const freshAlerts = (pos.alerts || []).slice(-3);
+  alertsEl.innerHTML = freshAlerts
+    .filter(a => a.type === 'SL_HIT' || a.type === 'TARGET_HIT')
+    .map(a => `<div class="alert-bar">${a.time} — ${a.text}</div>`)
+    .join('');
+
+  // P&L
+  const summ = pos.summary || {};
+  const pnlEl = document.getElementById('pnl-total');
+  if(summ.total_pnl !== undefined){
+    const v = summ.total_pnl;
+    pnlEl.textContent = (v >= 0 ? '+' : '') + v.toFixed(2);
+    pnlEl.className   = v >= 0 ? 'pnl-pos' : 'pnl-neg';
+  }
+
+  // Open positions (non-weekly)
+  if(!open.length){ list.innerHTML = '<div style="color:var(--muted);font-size:.8rem;">No open positions</div>'; return; }
+  list.innerHTML = open.map(p => {
+    const pnl  = (p.pnl_pts || 0);
+    const pct  = (p.pnl_pct || 0);
+    const ltp  = p.ltp || p.buy_price;
+    return `<div class="pos-card">
+      <div class="pos-header">
+        <span class="pos-symbol">
+          ${p.symbol}
+          <span class="tag-badge tag-${p.tag}">${p.tag}</span>
+        </span>
+        <span class="pos-pnl ${pnl >= 0 ? 'pnl-pos' : 'pnl-neg'}">
+          ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)
+        </span>
+        <button class="btn-close" onclick="closePosition(${p.id})" title="Close">✕</button>
+      </div>
+      <div class="pos-meta">
+        <span>Buy: ${p.buy_price}</span>
+        <span>LTP: <b>${ltp.toFixed(2)}</b></span>
+        ${p.stop_loss ? `<span class="sl-tag">SL: ${p.stop_loss}</span>` : ''}
+        ${p.target    ? `<span class="tgt-tag">Tgt: ${p.target}</span>` : ''}
+        <span>Added: ${p.added_at}</span>
+      </div>
+    </div>`;
+  }).join('');
+
+}
+
+// ------------------------------------------------------------------ //
+// Add position
+// ------------------------------------------------------------------ //
+async function addPosition(){
+  const sym = document.getElementById('f-symbol').value.trim();
+  const buy = parseFloat(document.getElementById('f-buy').value);
+  const sl  = document.getElementById('f-sl').value  ? parseFloat(document.getElementById('f-sl').value)  : null;
+  const tgt = document.getElementById('f-tgt').value ? parseFloat(document.getElementById('f-tgt').value) : null;
+  const tag = document.getElementById('f-tag').value;
+  if(!sym || isNaN(buy)){ alert('Symbol and Buy Price required'); return; }
+  await fetch('/api/positions', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({symbol:sym, buy_price:buy, stop_loss:sl, target:tgt, tag})
+  });
+  ['f-symbol','f-buy','f-sl','f-tgt'].forEach(id => document.getElementById(id).value = '');
+  fetchState();
+}
+
+async function closePosition(id){
+  const price = prompt('Exit price (leave blank to just remove):');
+  const url = '/api/positions/' + id + (price ? '?exit_price=' + price : '');
+  await fetch(url, {method:'DELETE'});
+  fetchState();
+}
+
+// ------------------------------------------------------------------ //
+// Force refresh
+// ------------------------------------------------------------------ //
+async function forceRefresh(){
+  document.getElementById('update-display').textContent = 'Refreshing…';
+  await fetch('/api/refresh', {method:'POST'});
+  setTimeout(fetchState, 3000);
+}
+
+// ------------------------------------------------------------------ //
+// Orders rendering
+// ------------------------------------------------------------------ //
+function renderOrders(orders){
+  // Order history table only — open trades are shown in the Positions card
+  const tbody = document.getElementById('orders-body');
+  if(!orders.length){ tbody.innerHTML = '<tr><td colspan="7" style="color:var(--muted);">No orders placed yet</td></tr>'; return; }
+  tbody.innerHTML = [...orders].reverse().map(o => {
+    const isBuy  = o.transaction_type === 'BUY';
+    const isSell = o.transaction_type === 'SELL';
+    const side   = o.side || '';
+    const dir    = isBuy
+      ? `<span style="color:var(--green);">▲ BUY ${side}</span>`
+      : `<span style="color:var(--red);">▼ SELL ${side}</span>`;
+    const fill   = o.fill_price || o.price || '—';
+    const pnl    = o.realised_pnl;
+    const pnlCell = (isSell && pnl !== undefined)
+      ? `<b style="color:${pnl>=0?'var(--green)':'var(--red)'};">${pnl>=0?'+':''}${pnl.toFixed(0)}</b>`
+      : '<span style="color:var(--muted);">—</span>';
+    const statusCell = o.paper
+      ? `<span style="color:#f0a500;font-size:.7rem;">PAPER</span>`
+      : `<span style="font-size:.7rem;color:${o.error?'var(--red)':'var(--muted)'};">${o.error||o.order_id||'—'}</span>`;
+    return `<tr>
+      <td>${o.time||'—'}</td>
+      <td style="font-size:.72rem;color:var(--muted);">${o.order_type||'MKT'}</td>
+      <td>${dir}</td>
+      <td>${o.qty||'—'}</td>
+      <td>${fill}</td>
+      <td>${pnlCell}</td>
+      <td>${statusCell}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ------------------------------------------------------------------ //
+// Auto-trade toggle
+// ------------------------------------------------------------------ //
+function _setAutoToggleUI(on){
+  autoTradeEnabled = on;
+  const knob    = document.getElementById('at-knob');
+  const toggle  = document.getElementById('at-toggle');
+  const label   = document.getElementById('at-label');
+  if(on){
+    toggle.style.background = '#1a3826';
+    toggle.style.borderColor = '#2a5a3a';
+    knob.style.left    = '17px';
+    knob.style.background = 'var(--green)';
+    label.textContent = 'Auto ON';
+    label.style.color = 'var(--green)';
+  } else {
+    toggle.style.background = 'var(--bg3)';
+    toggle.style.borderColor = 'var(--border)';
+    knob.style.left    = '1px';
+    knob.style.background = 'var(--muted)';
+    label.textContent = 'Auto OFF';
+    label.style.color = 'var(--muted)';
+  }
+}
+
+async function toggleAutoTrade(){
+  const newState = !autoTradeEnabled;
+  if(newState){
+    const ok = confirm(
+      '⚠️ LIVE TRADING — Auto mode ON\n\n' +
+      'The agent will place REAL MARKET ORDERS on Upstox when signal changes.\n' +
+      '• 1 lot (75 qty) per trade\n' +
+      '• 25% stop loss placed immediately\n' +
+      '• Only trades MEDIUM/HIGH confidence signals\n' +
+      '• Window: 9:30 – 15:00 IST\n\n' +
+      'Confirm to enable auto trading?'
+    );
+    if(!ok) return;
+  }
+  await fetch('/api/auto_trade', {
+    method: 'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({enabled: newState})
+  });
+  _setAutoToggleUI(newState);
+}
+
+async function doneForDay(){
+  const ok = confirm('Done for the day?\n\nThis will:\n• Block all new orders (auto + manual)\n• Turn off Auto Trade\n\nYou can still Exit open trades.');
+  if(!ok) return;
+  await fetch('/api/done_for_day', {method:'POST'});
+  _setAutoToggleUI(false);
+  fetchState();
+}
+
+// ------------------------------------------------------------------ //
+// Manual order buttons
+// ------------------------------------------------------------------ //
+async function manualOrder(side){
+  if(state.done_for_day){ alert('Done for the day — no new orders.'); return; }
+  const ltp      = side === 'CE' ? (state.atm_ce_ltp||0) : (state.atm_pe_ltp||0);
+  const modeNote = state.paper_mode ? ' [PAPER — simulated fill]' : ' [LIVE ORDER]';
+  const ok = confirm(`Manual BUY ${side} @ market (~${ltp.toFixed(1)})${modeNote}\n1 lot = 65 qty | SL at 25% below entry. Proceed?`);
+  if(!ok) return;
+  const r = await fetch('/api/orders/manual', {
+    method: 'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({side})
+  });
+  const d = await r.json();
+  if(d.error) alert('Order failed: ' + d.error);
+  else {
+    const fp = d.fill_price ? ` @ ${d.fill_price}` : '';
+    const vn = d.vol_note   ? ` (${d.vol_note})`   : '';
+    alert('Order placed' + fp + vn + '\nID: ' + (d.trade?.entry_order_id || JSON.stringify(d)));
+  }
+  fetchState();
+}
+
+async function exitTrade(side){
+  const modeNote = state.paper_mode ? ' [PAPER — simulated]' : ' [LIVE ORDER]';
+  const ok = confirm(`Exit open ${side} trade at MARKET?${modeNote}\n65 qty. Proceed?`);
+  if(!ok) return;
+  const r = await fetch('/api/orders/exit', {
+    method: 'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({side})
+  });
+  const d = await r.json();
+  if(d.error) alert('Exit failed: ' + d.error);
+  else if(d.pnl !== undefined) alert(`Exited @ ${d.exit_price}  P&L: ${d.pnl>=0?'+':''}${d.pnl.toFixed(0)}`);
+  fetchState();
+}
+</script>
+
+<!-- Token update modal -->
+<div id="token-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);
+  z-index:1000;align-items:center;justify-content:center;">
+  <div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;
+    padding:1.4rem;width:min(480px,92vw);">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.8rem;">
+      <span style="font-weight:600;font-size:.9rem;">Update Dhan Token</span>
+      <button onclick="document.getElementById('token-modal').style.display='none'"
+        style="background:none;border:none;color:var(--muted);font-size:1.1rem;cursor:pointer;">✕</button>
+    </div>
+    <p style="font-size:.78rem;color:var(--muted);margin-bottom:.8rem;">
+      Paste your new token from Dhan Console → Apps → Generate Access Token.
+      Takes effect on the next poll (within 5 seconds).
+    </p>
+    <textarea id="token-input" rows="4"
+      placeholder="eyJ0eXAiOiJKV1Qi..."
+      style="width:100%;background:var(--bg3);border:1px solid var(--border);color:var(--text);
+        border-radius:6px;padding:.5rem;font-size:.75rem;font-family:monospace;resize:vertical;"></textarea>
+    <div style="display:flex;gap:.6rem;margin-top:.8rem;justify-content:flex-end;">
+      <button onclick="document.getElementById('token-modal').style.display='none'">Cancel</button>
+      <button onclick="submitToken()"
+        style="background:var(--blue);color:#000;border-color:var(--blue);font-weight:600;">Save Token</button>
+    </div>
+    <p id="token-msg" style="font-size:.75rem;margin-top:.5rem;color:var(--green);display:none;"></p>
+  </div>
+</div>
+
+<script>
+async function submitToken(){
+  const token = document.getElementById('token-input').value.trim();
+  if(!token){ alert('Paste the token first'); return; }
+  const r = await fetch('/api/update_token', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({token})
+  });
+  const d = await r.json();
+  const msg = document.getElementById('token-msg');
+  if(d.ok){
+    msg.style.color = 'var(--green)';
+    msg.textContent = '✓ Token saved — polling with new token now';
+    msg.style.display = 'block';
+    setTimeout(() => document.getElementById('token-modal').style.display='none', 1800);
+  } else {
+    msg.style.color = 'var(--red)';
+    msg.textContent = '✗ ' + (d.error || 'Failed');
+    msg.style.display = 'block';
+  }
+}
+</script>
+</body>
+</html>
