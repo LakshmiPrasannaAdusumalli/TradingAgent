@@ -354,14 +354,43 @@ def _poll_once():
         _last_signal_overall = "NEUTRAL"
 
 
+def _in_market_hours() -> bool:
+    now = datetime.now()
+    if now.weekday() >= 5:  # Saturday=5, Sunday=6
+        return False
+    market_open  = now.replace(hour=9,  minute=0,  second=0, microsecond=0)
+    market_close = now.replace(hour=15, minute=45, second=0, microsecond=0)
+    return market_open <= now <= market_close
+
+
 def _background_loop():
+    backoff = 0  # extra seconds to wait after a 429
     while True:
+        if not _in_market_hours():
+            with _lock:
+                _state["error"] = None
+            # Sleep 5 min then recheck — no API calls outside market hours
+            time.sleep(300)
+            continue
+
+        if backoff > 0:
+            time.sleep(backoff)
+            backoff = 0
         try:
             _poll_once()
         except Exception as e:
+            err = str(e)
             with _lock:
-                _state["error"] = str(e)
-        time.sleep(8)
+                _state["error"] = err
+            if "429" in err:
+                backoff = 60
+                _signal_log.append({
+                    "ts":         datetime.now().strftime("%H:%M:%S"),
+                    "overall":    "WARN",
+                    "confidence": "",
+                    "text":       "Dhan 429 rate-limit — pausing 60 s",
+                })
+        time.sleep(5)
 
 
 # ------------------------------------------------------------------ #
@@ -558,6 +587,21 @@ def api_order_book():
 @app.route("/dashboard")
 def dashboard():
     return render_template("dashboard.html")
+
+
+@app.route("/api/history/import", methods=["POST"])
+def api_history_import():
+    """Replace history.json with uploaded data (used for backup restore after redeploy)."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, list):
+        return jsonify({"error": "expected a JSON array"}), 400
+    try:
+        os.makedirs(_DATA_DIR, exist_ok=True)
+        with open(_HISTORY_FILE, "w") as f:
+            json.dump(data, f, indent=2)
+        return jsonify({"ok": True, "entries": len(data)})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 
 @app.route("/api/history")
