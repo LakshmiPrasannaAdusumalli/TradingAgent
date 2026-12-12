@@ -31,8 +31,8 @@ MAX_POSITIONS  = 2
 _DATA_DIR     = os.environ.get("DATA_DIR", os.path.dirname(os.path.abspath(__file__)))
 _SESSION_FILE = os.path.join(_DATA_DIR, "session.json")
 
-TRADE_START_H, TRADE_START_M = 9, 30
-TRADE_END_H,   TRADE_END_M   = 15, 0
+TRADE_START_H, TRADE_START_M = 9, 20
+TRADE_END_H,   TRADE_END_M   = 15, 30
 
 
 def _in_trade_window() -> bool:
