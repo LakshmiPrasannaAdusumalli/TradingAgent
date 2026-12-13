@@ -364,14 +364,17 @@ def _in_market_hours() -> bool:
 
 
 def _background_loop():
-    backoff = 0  # extra seconds to wait after a 429
+    backoff   = 0
+    first_run = True  # always poll once on startup to populate the display
+
     while True:
-        if not _in_market_hours():
+        if not first_run and not _in_market_hours():
             with _lock:
                 _state["error"] = None
-            # Sleep 5 min then recheck — no API calls outside market hours
             time.sleep(300)
             continue
+
+        first_run = False
 
         if backoff > 0:
             time.sleep(backoff)
@@ -390,7 +393,7 @@ def _background_loop():
                     "confidence": "",
                     "text":       "Dhan 429 rate-limit — pausing 60 s",
                 })
-        time.sleep(5)
+        time.sleep(7)
 
 
 # ------------------------------------------------------------------ #
