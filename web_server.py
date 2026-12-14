@@ -393,6 +393,14 @@ def _background_loop():
                     "confidence": "",
                     "text":       "Dhan 429 rate-limit — pausing 60 s",
                 })
+            elif "401" in err:
+                backoff = 30
+                _signal_log.append({
+                    "ts":         datetime.now().strftime("%H:%M:%S"),
+                    "overall":    "WARN",
+                    "confidence": "",
+                    "text":       "Dhan 401 auth failed — update token via 🔑 Token button",
+                })
         time.sleep(7)
 
 
