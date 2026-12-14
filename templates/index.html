@@ -28,6 +28,9 @@ body{background:var(--bg);color:var(--text);min-height:100vh;}
 .pill.BUY{background:#1a3826;color:var(--green);border:1px solid #2a5a3a;}
 .pill.SELL{background:#3d1a1a;color:var(--red);border:1px solid #6b2a2a;}
 .pill.NEUTRAL{background:#1a2a3d;color:var(--blue);border:1px solid #2a4a6b;}
+.pill.VERY\.HIGH{background:#1a1a00;color:#ffd700;border:1px solid #a08000;
+  box-shadow:0 0 8px rgba(255,215,0,.4);animation:glow .8s ease-in-out infinite alternate;}
+@keyframes glow{from{box-shadow:0 0 4px rgba(255,215,0,.3);}to{box-shadow:0 0 14px rgba(255,215,0,.7);}}
 .pill.HIGH{background:#2a3d1a;color:#8bc34a;}
 .pill.MEDIUM{background:#3d2a1a;color:var(--yellow);}
 .pill.LOW{background:#1f2d3d;color:var(--muted);}
@@ -427,7 +430,7 @@ function render(d){
   // Confidence pill
   const cp = document.getElementById('conf-pill');
   cp.textContent = (sig.overall || 'NEUTRAL') + ' · ' + (sig.confidence || 'LOW');
-  cp.className   = 'pill ' + (sig.confidence || 'LOW');
+  cp.className   = 'pill ' + (sig.confidence || 'LOW').replace(' ', '.');
 
   // Synth premium meter
   const lev = sig.levels || {};
@@ -514,7 +517,7 @@ function render(d){
       `<div class="log-line">
         <span class="log-ts">${l.ts}</span>
         <span class="log-${l.overall}">${l.overall}</span>
-        <span style="color:var(--muted);font-size:.7rem;margin-left:.4rem;">${l.confidence}</span>
+        <span style="color:${l.confidence==='VERY HIGH'?'#ffd700':l.confidence==='HIGH'?'#8bc34a':'var(--muted)'};font-size:.7rem;margin-left:.4rem;">${l.confidence}</span>
         <span style="margin-left:.4rem;">${l.text}</span>
       </div>`
     ).join('');
