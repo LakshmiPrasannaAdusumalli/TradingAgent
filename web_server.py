@@ -14,7 +14,13 @@ import sys
 import threading
 import time
 from collections import deque
-from datetime import datetime, date
+from datetime import datetime, date, timezone, timedelta
+
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _now_ist() -> datetime:
+    return datetime.now(_IST).replace(tzinfo=None)
 
 # DATA_DIR: local = same folder as this file; cloud = set DATA_DIR env var to a persistent volume path
 _DATA_DIR    = os.environ.get("DATA_DIR", os.path.dirname(os.path.abspath(__file__)))
@@ -38,7 +44,7 @@ def _save_day_to_history(executor) -> None:
     realised   = round(executor.session_pnl(), 2)
     wins       = sum(1 for o in closed if o.get("realised_pnl", 0) > 0)
     losses     = sum(1 for o in closed if o.get("realised_pnl", 0) < 0)
-    today      = date.today().isoformat()
+    today      = _now_ist().strftime("%Y-%m-%d")
 
     history    = _load_history()
     # Replace today's entry if it already exists
@@ -179,7 +185,7 @@ def _make_reading(chain: list, spot: float) -> dict:
     ivp_proxy     = atm_iv if atm_iv else round(ce_v + pe_v, 2)
 
     return {
-        "ts":             datetime.now().strftime("%H:%M:%S"),
+        "ts":             _now_ist().strftime("%H:%M:%S"),
         "spot":           spot,
         "synth_fut":      round(synth_fut, 2),
         "synth_premium":  synth_premium,
@@ -355,8 +361,8 @@ def _poll_once():
 
 
 def _in_market_hours() -> bool:
-    now = datetime.now()
-    if now.weekday() >= 5:  # Saturday=5, Sunday=6
+    now = _now_ist()
+    if now.weekday() >= 5:
         return False
     market_open  = now.replace(hour=9,  minute=0,  second=0, microsecond=0)
     market_close = now.replace(hour=15, minute=45, second=0, microsecond=0)
@@ -364,7 +370,7 @@ def _in_market_hours() -> bool:
 
 
 def _is_weekday() -> bool:
-    return datetime.now().weekday() < 5
+    return _now_ist().weekday() < 5
 
 
 def _background_loop():
@@ -403,7 +409,7 @@ def _background_loop():
             if "429" in err:
                 backoff = 60
                 _signal_log.append({
-                    "ts":         datetime.now().strftime("%H:%M:%S"),
+                    "ts":         _now_ist().strftime("%H:%M:%S"),
                     "overall":    "WARN",
                     "confidence": "",
                     "text":       "Dhan 429 rate-limit — pausing 60 s",
@@ -411,12 +417,12 @@ def _background_loop():
             elif "401" in err:
                 backoff = 30
                 _signal_log.append({
-                    "ts":         datetime.now().strftime("%H:%M:%S"),
+                    "ts":         _now_ist().strftime("%H:%M:%S"),
                     "overall":    "WARN",
                     "confidence": "",
                     "text":       "Dhan 401 auth failed — update token via 🔑 Token button",
                 })
-        time.sleep(12)
+        time.sleep(7)
         time.sleep(7)
 
 
@@ -634,7 +640,7 @@ def api_history_import():
 @app.route("/api/history")
 def api_history():
     history = _load_history()
-    today   = date.today().isoformat()
+    today   = _now_ist().strftime("%Y-%m-%d")
 
     # Always inject live today data so dashboard shows intraday without needing Done for Day
     with _lock:
@@ -800,7 +806,7 @@ Return ONLY valid JSON. Unknown fields → null."""
 
     if parsed.get("spot") and parsed.get("strikes"):
         reading = {
-            "ts":            datetime.now().strftime("%H:%M:%S"),
+            "ts":            _now_ist().strftime("%H:%M:%S"),
             "spot":          parsed["spot"],
             "synth_premium": parsed.get("synth_premium") or 0,
             "strikes":       {int(k): v for k, v in parsed["strikes"].items()},

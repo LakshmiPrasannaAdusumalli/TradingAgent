@@ -16,7 +16,7 @@ Live mode:
 import os
 import sys
 import time as _time
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from typing import Optional
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -34,9 +34,15 @@ _SESSION_FILE = os.path.join(_DATA_DIR, "session.json")
 TRADE_START_H, TRADE_START_M = 9, 20
 TRADE_END_H,   TRADE_END_M   = 15, 30
 
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _now_ist() -> datetime:
+    return datetime.now(_IST).replace(tzinfo=None)
+
 
 def _in_trade_window() -> bool:
-    now   = datetime.now()
+    now   = _now_ist()
     start = now.replace(hour=TRADE_START_H, minute=TRADE_START_M, second=0, microsecond=0)
     end   = now.replace(hour=TRADE_END_H,   minute=TRADE_END_M,   second=0, microsecond=0)
     return start <= now <= end
@@ -65,7 +71,7 @@ class OrderExecutor:
         """Persist intraday state to session.json so a server restart can resume."""
         import json as _json
         data = {
-            "date":          datetime.now().strftime("%Y-%m-%d"),
+            "date":          _now_ist().strftime("%Y-%m-%d"),
             "done_for_day":  self._done_for_day,
             "orders":        self._orders,
             "open_trades":   self._open_trades,
@@ -84,7 +90,7 @@ class OrderExecutor:
         try:
             with open(_SESSION_FILE) as f:
                 data = _json.load(f)
-            if data.get("date") != datetime.now().strftime("%Y-%m-%d"):
+            if data.get("date") != _now_ist().strftime("%Y-%m-%d"):
                 return False  # yesterday's session — ignore
             self._orders       = data.get("orders", [])
             self._open_trades  = data.get("open_trades", [])
@@ -173,7 +179,7 @@ class OrderExecutor:
                 trade.update({
                     "status":       hit_type,
                     "exit_price":   ltp,
-                    "exit_time":    datetime.now().strftime("%H:%M:%S"),
+                    "exit_time":    _now_ist().strftime("%H:%M:%S"),
                     "realised_pnl": pnl,
                 })
                 self._open_trades = [t for t in self._open_trades if t is not trade]
@@ -246,7 +252,7 @@ class OrderExecutor:
             "qty":              qty,
             "entry_order_id":   _paper_id(),
             "sl_order_id":      _paper_id(),
-            "time":             datetime.now().strftime("%H:%M:%S"),
+            "time":             _now_ist().strftime("%H:%M:%S"),
             "status":           "OPEN",
             "paper":            True,
             "vol_note":         vol_note,
@@ -298,7 +304,7 @@ class OrderExecutor:
             "qty":              qty,
             "entry_order_id":   result.get("order_id", ""),
             "sl_order_id":      sl_result.get("order_id", ""),
-            "time":             datetime.now().strftime("%H:%M:%S"),
+            "time":             _now_ist().strftime("%H:%M:%S"),
             "status":           "OPEN",
             "paper":            False,
         }
@@ -322,7 +328,7 @@ class OrderExecutor:
         trade.update({
             "status":       "CLOSED",
             "exit_price":   exit_price,
-            "exit_time":    datetime.now().strftime("%H:%M:%S"),
+            "exit_time":    _now_ist().strftime("%H:%M:%S"),
             "realised_pnl": pnl,
         })
         self._open_trades = [t for t in self._open_trades if t is not trade]
@@ -383,13 +389,13 @@ class OrderExecutor:
                 "order_type":       order_type,
                 "qty":              qty,
                 "trigger_price":    trigger_price,
-                "time":             datetime.now().strftime("%H:%M:%S"),
+                "time":             _now_ist().strftime("%H:%M:%S"),
                 "paper":            False,
             }
             self._orders.append(record)
             return record
         except Exception as e:
-            err = {"error": str(e), "time": datetime.now().strftime("%H:%M:%S")}
+            err = {"error": str(e), "time": _now_ist().strftime("%H:%M:%S")}
             self._orders.append(err)
             return err
 
