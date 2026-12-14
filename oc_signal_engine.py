@@ -213,10 +213,20 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
     # --- Overall ---
     if bull >= bear + 2:
         result["overall"]    = "BUY"
-        result["confidence"] = "HIGH" if bull >= bear + 4 else "MEDIUM"
+        if bull >= bear + 7:
+            result["confidence"] = "VERY HIGH"
+        elif bull >= bear + 4:
+            result["confidence"] = "HIGH"
+        else:
+            result["confidence"] = "MEDIUM"
     elif bear >= bull + 2:
         result["overall"]    = "SELL"
-        result["confidence"] = "HIGH" if bear >= bull + 4 else "MEDIUM"
+        if bear >= bull + 7:
+            result["confidence"] = "VERY HIGH"
+        elif bear >= bull + 4:
+            result["confidence"] = "HIGH"
+        else:
+            result["confidence"] = "MEDIUM"
     else:
         result["overall"]    = "NEUTRAL"
         result["confidence"] = "LOW"

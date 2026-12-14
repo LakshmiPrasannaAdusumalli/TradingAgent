@@ -128,8 +128,8 @@ class OrderExecutor:
             return None
         if self._done_for_day:
             return {"skipped": True, "reason": "Done for the day"}
-        if confidence != "HIGH":
-            return {"skipped": True, "reason": f"{confidence} confidence — only HIGH signals traded"}
+        if confidence not in ("HIGH", "VERY HIGH"):
+            return {"skipped": True, "reason": f"{confidence} confidence — only HIGH/VERY HIGH signals traded"}
         if not _in_trade_window():
             return {"skipped": True, "reason": "Outside trade window (9:30–15:00)"}
         if len(self._open_trades) >= MAX_POSITIONS:

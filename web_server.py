@@ -423,6 +423,7 @@ def _background_loop():
                     "text":       "Dhan 401 auth failed — update token via 🔑 Token button",
                 })
         time.sleep(7)
+        time.sleep(7)
 
 
 # ------------------------------------------------------------------ #
