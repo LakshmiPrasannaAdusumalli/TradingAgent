@@ -363,16 +363,31 @@ def _in_market_hours() -> bool:
     return market_open <= now <= market_close
 
 
+def _is_weekday() -> bool:
+    return datetime.now().weekday() < 5
+
+
 def _background_loop():
     backoff   = 0
-    first_run = True  # always poll once on startup to populate the display
+    first_run = True  # poll once on startup (weekdays only) to populate display
 
     while True:
-        if not first_run and not _in_market_hours():
-            with _lock:
-                _state["error"] = None
+        in_market = _in_market_hours()
+
+        # On weekends skip entirely — no API calls at all
+        if not _is_weekday():
             time.sleep(300)
             continue
+
+        # Outside market hours on weekdays: one startup fetch, then pause
+        if not in_market:
+            if first_run:
+                first_run = False
+            else:
+                with _lock:
+                    _state["error"] = None
+                time.sleep(300)
+                continue
 
         first_run = False
 
@@ -401,7 +416,8 @@ def _background_loop():
                     "confidence": "",
                     "text":       "Dhan 401 auth failed — update token via 🔑 Token button",
                 })
-        time.sleep(10)
+        time.sleep(15)
+        time.sleep(7)
 
 
 # ------------------------------------------------------------------ #
