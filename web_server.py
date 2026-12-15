@@ -239,6 +239,7 @@ def _poll_once():
             spot = float(min(candidates, key=lambda x: x[0])[1])
 
     reading = _make_reading(chain, spot)
+    reading["expiry_day"] = (_now_ist().weekday() == 1)  # Tuesday = NIFTY weekly expiry
     _readings.append(reading)
 
     prev   = _readings[-2] if len(_readings) == 2 else None
@@ -422,7 +423,7 @@ def _background_loop():
                     "confidence": "",
                     "text":       "Dhan 401 auth failed — update token via 🔑 Token button",
                 })
-        time.sleep(5)
+        time.sleep(3)
 
 
 # ------------------------------------------------------------------ #

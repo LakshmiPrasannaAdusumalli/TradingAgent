@@ -1,16 +1,21 @@
 """
 OI-change-based intraday signal engine for Nifty option chain.
 
-Volume-confirmed signals:
-  OI drop + HIGH volume  → writers aggressively booking profits (strong signal)
-  OI drop + LOW  volume  → slow decay / expiry, less significant
-  OI rise + HIGH volume  → fresh writing entering (strong wall/floor forming)
-  OI rise + LOW  volume  → quiet accumulation
+Four-quadrant OI + Volume framework:
+  OI hike + Volume hike  → fresh position building (strong directional) ✓ scored
+  OI hike + Volume low   → quiet accumulation / noise — IGNORED (score 0)
+  OI drop + Volume hike  → aggressive covering (strong reversal) ✓ scored
+  OI drop + Volume low   → normal decay / expiry — IGNORED (score 0)
 
-Volume grading uses vol/OI ratio at the strike:
-  vol_oi_ratio > 0.30 → AGGRESSIVE (strong)
-  vol_oi_ratio 0.10-0.30 → MODERATE
-  vol_oi_ratio < 0.10 → SLOW (weak)
+Additional market-wide indicators:
+  Volume PCR  — put vol / call vol (ATM ±200); best intraday + expiry signal
+  OI PCR      — put OI / call OI (ATM ±300); overall market bias
+  IV Skew     — ATM PE IV - CE IV; fear premium direction
+
+Expiry day mode (auto-detected via expiry_day flag in reading):
+  Synth premium skipped (put-call parity breaks near expiry)
+  Vol PCR weight doubled (primary expiry signal)
+  Only AGGRESSIVE OI+Volume strikes count
 """
 from typing import Optional
 
@@ -21,21 +26,31 @@ SYNTH_CONTRACT_THRESH = -5.0
 OI_CHANGE_THRESH      =  2.0   # OI change > 2L = significant
 
 # ---- Volume/OI thresholds ----
-VOL_OI_AGGRESSIVE = 0.30   # >30% of OI traded → writers aggressively covering
-VOL_OI_MODERATE   = 0.10   # 10-30% → moderate activity
-# <10% → slow/noise, don't boost confidence
+VOL_OI_AGGRESSIVE = 0.30   # >30% of OI traded → aggressive (OI+Vol confirmed)
+VOL_OI_MODERATE   = 0.10   # 10-30% → moderate confirmation
+# <10% → SLOW: OI alone without volume = noise, score 0
+
+# ---- PCR thresholds ----
+VOL_PCR_STRONG_BULL = 1.5   # put vol >> call vol → strong bullish
+VOL_PCR_MILD_BULL   = 1.2
+VOL_PCR_MILD_BEAR   = 0.9
+VOL_PCR_STRONG_BEAR = 0.7   # call vol >> put vol → strong bearish
+
+OI_PCR_BULL = 1.4   # put OI dominant → support building
+OI_PCR_BEAR = 0.7   # call OI dominant → resistance building
+
+IV_SKEW_THRESH = 3.0  # ATM PE IV - CE IV > 3 = put fear; < -3 = call fear
 
 # Signal score weights
 _SCORE = {
     "synth_expand":   2,
     "synth_contract": 2,
-    "ce_covering":    1,    # base; boosted by volume grade
-    "ce_building":    1,
-    "pe_weakening":   1,
-    "pe_growing":     1,
-    "pe_itm_cover":   1,
     "iv_falling":     1,
     "iv_rising":      1,
+    "vol_pcr_strong": 2,
+    "vol_pcr_mild":   1,
+    "oi_pcr":         1,
+    "iv_skew":        1,
 }
 
 
@@ -53,9 +68,40 @@ def _vol_grade(vol: int, oi_L: float) -> str:
     return "SLOW"
 
 
-def _vol_boost(grade: str) -> int:
-    """Extra score points based on volume confirmation."""
-    return {"AGGRESSIVE": 2, "MODERATE": 1, "SLOW": 0}[grade]
+def _quadrant_score(vol_grade: str) -> int:
+    """Four-quadrant OI+Volume combined score. SLOW = 0 (OI without vol = noise)."""
+    if vol_grade == "AGGRESSIVE": return 3   # OI hike + vol hike confirmed
+    if vol_grade == "MODERATE":   return 2   # moderate confirmation
+    return 0                                  # SLOW: ignore
+
+
+def _compute_vol_pcr(strikes: dict, spot: float, radius: int = 200) -> Optional[float]:
+    """Put-Call Volume Ratio in ATM ± radius zone. Best intraday + expiry signal."""
+    ce_vol = pe_vol = 0
+    for s, d in strikes.items():
+        if abs(s - spot) <= radius:
+            ce_vol += d.get("call_vol", 0)
+            pe_vol += d.get("put_vol", 0)
+    return round(pe_vol / ce_vol, 2) if ce_vol else None
+
+
+def _compute_oi_pcr(strikes: dict, spot: float, radius: int = 300) -> Optional[float]:
+    """Put-Call OI Ratio in ATM ± radius zone."""
+    ce_oi = pe_oi = 0.0
+    for s, d in strikes.items():
+        if abs(s - spot) <= radius:
+            ce_oi += d.get("call_oi", 0)
+            pe_oi += d.get("put_oi", 0)
+    return round(pe_oi / ce_oi, 2) if ce_oi else None
+
+
+def _get_atm_iv(strikes: dict, spot: float):
+    """CE and PE IV at the nearest ATM strike."""
+    if not strikes:
+        return 0.0, 0.0
+    atm = min(strikes.keys(), key=lambda s: abs(s - spot))
+    d = strikes[atm]
+    return d.get("call_iv", 0.0), d.get("put_iv", 0.0)
 
 
 def compute_signals(current: dict, previous: Optional[dict]) -> dict:
@@ -65,13 +111,15 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
         strikes: {int_strike: {call_oi, put_oi, call_ltp, put_ltp,
                                call_vol, put_vol, call_iv, put_iv}}
         ivp_proxy: float
+        expiry_day: bool  (True when today == weekly expiry Tuesday)
 
     Returns:
         overall:    'BUY' | 'SELL' | 'NEUTRAL'
-        confidence: 'HIGH' | 'MEDIUM' | 'LOW'
+        confidence: 'VERY HIGH' | 'HIGH' | 'MEDIUM' | 'LOW'
         bullets:    [{type, text, vol_grade}]
         levels:     {resistance, support, range_lo, range_hi,
-                     synth_premium, premium_change}
+                     synth_premium, premium_change,
+                     vol_pcr, oi_pcr, iv_skew}
         oi_changes: [{strike, side, prev, curr, change, vol, vol_grade, signal}]
     """
     result = {
@@ -88,6 +136,11 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
 
     result["levels"]["synth_premium"] = round(synth_prem, 2)
     result["levels"]["spot"]          = spot
+
+    is_expiry = current.get("expiry_day", False)
+    if is_expiry:
+        result["bullets"].append({"type": "INFO", "vol_grade": "",
+            "text": "⚠ Expiry day — OI signals reduced, Vol PCR primary"})
 
     # --- Key walls ---
     above = {s: d for s, d in strikes.items() if s >= spot}
@@ -110,22 +163,23 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
             "text": "Waiting for second reading to compare OI changes…"})
         return result
 
-    # --- Synth fut premium ---
+    # --- Synth fut premium (skipped on expiry — put-call parity breaks near expiry) ---
     prev_prem   = previous.get("synth_premium", synth_prem)
     prem_change = round(synth_prem - prev_prem, 2)
     result["levels"]["premium_change"] = prem_change
 
-    if prem_change > SYNTH_EXPAND_THRESH:
-        result["bullets"].append({"type": "BULLISH", "vol_grade": "",
-            "text": f"Synth premium expanding +{prem_change:.1f} pts ({prev_prem:.0f}→{synth_prem:.0f})"})
-        bull += _SCORE["synth_expand"]
-    elif prem_change < SYNTH_CONTRACT_THRESH:
-        result["bullets"].append({"type": "BEARISH", "vol_grade": "",
-            "text": f"Synth premium contracting {prem_change:.1f} pts ({prev_prem:.0f}→{synth_prem:.0f})"})
-        bear += _SCORE["synth_contract"]
-    else:
-        result["bullets"].append({"type": "NEUTRAL", "vol_grade": "",
-            "text": f"Synth premium flat {prem_change:+.1f} pts ({synth_prem:.0f})"})
+    if not is_expiry:
+        if prem_change > SYNTH_EXPAND_THRESH:
+            result["bullets"].append({"type": "BULLISH", "vol_grade": "",
+                "text": f"Synth premium expanding +{prem_change:.1f} pts ({prev_prem:.0f}→{synth_prem:.0f})"})
+            bull += _SCORE["synth_expand"]
+        elif prem_change < SYNTH_CONTRACT_THRESH:
+            result["bullets"].append({"type": "BEARISH", "vol_grade": "",
+                "text": f"Synth premium contracting {prem_change:.1f} pts ({prev_prem:.0f}→{synth_prem:.0f})"})
+            bear += _SCORE["synth_contract"]
+        else:
+            result["bullets"].append({"type": "NEUTRAL", "vol_grade": "",
+                "text": f"Synth premium flat {prem_change:+.1f} pts ({synth_prem:.0f})"})
 
     # --- IVP ---
     curr_ivp = current.get("ivp_proxy", 0)
@@ -140,7 +194,59 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
             "text": f"IV rising ({prev_ivp:.1f}→{curr_ivp:.1f}) — fear increasing"})
         bear += _SCORE["iv_rising"]
 
-    # --- OI + Volume changes at key strikes ---
+    # --- Volume PCR (put vol / call vol) — works all days, primary on expiry ---
+    vol_pcr = _compute_vol_pcr(strikes, spot)
+    if vol_pcr is not None:
+        result["levels"]["vol_pcr"] = vol_pcr
+        pcr_mult = 2 if is_expiry else 1   # double weight on expiry day
+        if vol_pcr > VOL_PCR_STRONG_BULL:
+            bull += _SCORE["vol_pcr_strong"] * pcr_mult
+            result["bullets"].append({"type": "BULLISH", "vol_grade": "",
+                "text": f"Vol PCR {vol_pcr:.2f} — put volume dominant → buyers protecting floor"})
+        elif vol_pcr > VOL_PCR_MILD_BULL:
+            bull += _SCORE["vol_pcr_mild"] * pcr_mult
+            result["bullets"].append({"type": "BULLISH", "vol_grade": "",
+                "text": f"Vol PCR {vol_pcr:.2f} — slight put volume dominance"})
+        elif vol_pcr < VOL_PCR_STRONG_BEAR:
+            bear += _SCORE["vol_pcr_strong"] * pcr_mult
+            result["bullets"].append({"type": "BEARISH", "vol_grade": "",
+                "text": f"Vol PCR {vol_pcr:.2f} — call volume dominant → sellers building ceiling"})
+        elif vol_pcr < VOL_PCR_MILD_BEAR:
+            bear += _SCORE["vol_pcr_mild"] * pcr_mult
+            result["bullets"].append({"type": "BEARISH", "vol_grade": "",
+                "text": f"Vol PCR {vol_pcr:.2f} — slight call volume dominance"})
+        else:
+            result["bullets"].append({"type": "NEUTRAL", "vol_grade": "",
+                "text": f"Vol PCR {vol_pcr:.2f} — balanced"})
+
+    # --- OI PCR (put OI / call OI) ---
+    oi_pcr = _compute_oi_pcr(strikes, spot)
+    if oi_pcr is not None:
+        result["levels"]["oi_pcr"] = oi_pcr
+        if oi_pcr > OI_PCR_BULL:
+            bull += _SCORE["oi_pcr"]
+            result["bullets"].append({"type": "BULLISH", "vol_grade": "",
+                "text": f"OI PCR {oi_pcr:.2f} — put OI dominant → support building"})
+        elif oi_pcr < OI_PCR_BEAR:
+            bear += _SCORE["oi_pcr"]
+            result["bullets"].append({"type": "BEARISH", "vol_grade": "",
+                "text": f"OI PCR {oi_pcr:.2f} — call OI dominant → resistance building"})
+
+    # --- IV Skew (ATM PE IV - CE IV) ---
+    atm_ce_iv, atm_pe_iv = _get_atm_iv(strikes, spot)
+    if atm_ce_iv and atm_pe_iv:
+        iv_skew = round(atm_pe_iv - atm_ce_iv, 2)
+        result["levels"]["iv_skew"] = iv_skew
+        if iv_skew > IV_SKEW_THRESH:
+            bear += _SCORE["iv_skew"]
+            result["bullets"].append({"type": "CAUTION", "vol_grade": "",
+                "text": f"IV Skew +{iv_skew:.1f} — put fear premium → downside risk elevated"})
+        elif iv_skew < -IV_SKEW_THRESH:
+            bull += _SCORE["iv_skew"]
+            result["bullets"].append({"type": "POSITIVE", "vol_grade": "",
+                "text": f"IV Skew {iv_skew:.1f} — call fear premium → upside breakout risk"})
+
+    # --- OI + Volume changes at key strikes (four-quadrant) ---
     prev_strikes = previous.get("strikes", {})
     focus_range  = 500
 
@@ -158,19 +264,21 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
         c_vg   = _vol_grade(c_vol, c_curr)
 
         if abs(c_chg) >= OI_CHANGE_THRESH:
+            score = _quadrant_score(c_vg)
+            if is_expiry and c_vg != "AGGRESSIVE":
+                score = 0   # on expiry only AGGRESSIVE confirmation counts
             sig = ""
-            if strike >= spot and c_chg < 0:
-                sig = "BULLISH"
-                boost = _vol_boost(c_vg)
-                label = _covering_label("CE", strike, c_chg, c_vg, c_vol)
-                result["bullets"].append({"type": "BULLISH", "vol_grade": c_vg, "text": label})
-                bull += _SCORE["ce_covering"] + boost
-            elif strike >= spot and c_chg > 0:
-                sig = "BEARISH"
-                boost = _vol_boost(c_vg)
-                label = _building_label("CE", strike, c_chg, c_vg)
-                result["bullets"].append({"type": "BEARISH", "vol_grade": c_vg, "text": label})
-                bear += _SCORE["ce_building"] + boost
+            if score > 0:
+                if strike >= spot and c_chg < 0:
+                    sig = "BULLISH"
+                    label = _covering_label("CE", strike, c_chg, c_vg, c_vol)
+                    result["bullets"].append({"type": "BULLISH", "vol_grade": c_vg, "text": label})
+                    bull += score
+                elif strike >= spot and c_chg > 0:
+                    sig = "BEARISH"
+                    label = _building_label("CE", strike, c_chg, c_vg)
+                    result["bullets"].append({"type": "BEARISH", "vol_grade": c_vg, "text": label})
+                    bear += score
             result["oi_changes"].append({
                 "strike": strike, "side": "CE",
                 "prev": c_prev, "curr": c_curr, "change": c_chg,
@@ -185,25 +293,26 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
         p_vg   = _vol_grade(p_vol, p_curr)
 
         if abs(p_chg) >= OI_CHANGE_THRESH:
+            score = _quadrant_score(p_vg)
+            if is_expiry and p_vg != "AGGRESSIVE":
+                score = 0
             sig = ""
-            if strike <= spot and p_chg < 0:
-                sig = "BEARISH"
-                boost = _vol_boost(p_vg)
-                label = _covering_label("PE", strike, p_chg, p_vg, p_vol)
-                result["bullets"].append({"type": "BEARISH", "vol_grade": p_vg, "text": label})
-                bear += _SCORE["pe_weakening"] + boost
-            elif strike <= spot and p_chg > 0:
-                sig = "BULLISH"
-                boost = _vol_boost(p_vg)
-                label = _building_label("PE", strike, p_chg, p_vg)
-                result["bullets"].append({"type": "BULLISH", "vol_grade": p_vg, "text": label})
-                bull += _SCORE["pe_growing"] + boost
-            elif strike > spot and p_chg < 0:
-                sig = "POSITIVE"
-                boost = _vol_boost(p_vg)
-                label = f"{strike} PE (ITM) covering {p_chg:+.1f}L [{c_vg}] — put writers exiting"
-                result["bullets"].append({"type": "POSITIVE", "vol_grade": p_vg, "text": label})
-                bull += _SCORE["pe_itm_cover"] + boost
+            if score > 0:
+                if strike <= spot and p_chg < 0:
+                    sig = "BEARISH"
+                    label = _covering_label("PE", strike, p_chg, p_vg, p_vol)
+                    result["bullets"].append({"type": "BEARISH", "vol_grade": p_vg, "text": label})
+                    bear += score
+                elif strike <= spot and p_chg > 0:
+                    sig = "BULLISH"
+                    label = _building_label("PE", strike, p_chg, p_vg)
+                    result["bullets"].append({"type": "BULLISH", "vol_grade": p_vg, "text": label})
+                    bull += score
+                elif strike > spot and p_chg < 0:
+                    sig = "POSITIVE"
+                    label = f"{strike} PE (ITM) covering {p_chg:+.1f}L [{p_vg}] — put writers exiting"
+                    result["bullets"].append({"type": "POSITIVE", "vol_grade": p_vg, "text": label})
+                    bull += score
             result["oi_changes"].append({
                 "strike": strike, "side": "PE",
                 "prev": p_prev, "curr": p_curr, "change": p_chg,
