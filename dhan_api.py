@@ -25,22 +25,22 @@ _expiry_cache: list = []   # cached so we don't re-fetch every poll
 # ------------------------------------------------------------------ #
 
 def _next_tuesdays(n: int = 6) -> list:
-    """Return the next n Tuesdays strictly after today as YYYY-MM-DD strings."""
+    """Return the next n Tuesdays from today (inclusive) as YYYY-MM-DD strings."""
     result = []
-    d = date.today() + timedelta(days=1)
+    d = date.today()          # start from today so expiry day is included
     while len(result) < n:
-        if d.weekday() == 1:   # 1 = Tuesday
+        if d.weekday() == 1:  # 1 = Tuesday
             result.append(d.isoformat())
         d += timedelta(days=1)
     return result
 
 
 def nearest_nifty_expiry(client: "DhanClient | None" = None) -> str:
-    """Return nearest upcoming NIFTY expiry as YYYY-MM-DD."""
+    """Return nearest upcoming NIFTY expiry as YYYY-MM-DD (includes today if expiry day)."""
     global _expiry_cache
     today = date.today().isoformat()
 
-    upcoming = [d for d in _expiry_cache if d > today]
+    upcoming = [d for d in _expiry_cache if d >= today]   # >= includes today
     if upcoming:
         return upcoming[0]
 
@@ -49,17 +49,15 @@ def nearest_nifty_expiry(client: "DhanClient | None" = None) -> str:
             dates = client.get_expiry_dates()
             if dates:
                 _expiry_cache = sorted(dates)
-                upcoming = [d for d in _expiry_cache if d > today]
+                upcoming = [d for d in _expiry_cache if d >= today]   # >= includes today
                 if upcoming:
                     return upcoming[0]
         except Exception:
             pass
 
-    # Fallback: next Tuesday (NIFTY weekly expiry day)
+    # Fallback: nearest Tuesday including today
     d = date.today()
-    days_ahead = (1 - d.weekday()) % 7
-    if days_ahead == 0:
-        days_ahead = 7
+    days_ahead = (1 - d.weekday()) % 7   # 0 when today is Tuesday
     return (d + timedelta(days=days_ahead)).isoformat()
 
 
