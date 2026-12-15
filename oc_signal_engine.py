@@ -69,10 +69,10 @@ def _vol_grade(vol: int, oi_L: float) -> str:
 
 
 def _quadrant_score(vol_grade: str) -> int:
-    """Four-quadrant OI+Volume combined score. SLOW = 0 (OI without vol = noise)."""
-    if vol_grade == "AGGRESSIVE": return 3   # OI hike + vol hike confirmed
-    if vol_grade == "MODERATE":   return 2   # moderate confirmation
-    return 0                                  # SLOW: ignore
+    """Four-quadrant OI+Volume score. Volume boosts the base; SLOW still scores."""
+    if vol_grade == "AGGRESSIVE": return 3   # OI hike + vol hike = strongest
+    if vol_grade == "MODERATE":   return 2   # moderate volume confirmation
+    return 1                                  # SLOW: OI alone = weak but valid
 
 
 def _compute_vol_pcr(strikes: dict, spot: float, radius: int = 200) -> Optional[float]:
@@ -265,8 +265,8 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
 
         if abs(c_chg) >= OI_CHANGE_THRESH:
             score = _quadrant_score(c_vg)
-            if is_expiry and c_vg != "AGGRESSIVE":
-                score = 0   # on expiry only AGGRESSIVE confirmation counts
+            if is_expiry and c_vg == "SLOW":
+                score = 0   # on expiry: SLOW OI ignored, need at least MODERATE
             sig = ""
             if score > 0:
                 if strike >= spot and c_chg < 0:
@@ -294,8 +294,8 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
 
         if abs(p_chg) >= OI_CHANGE_THRESH:
             score = _quadrant_score(p_vg)
-            if is_expiry and p_vg != "AGGRESSIVE":
-                score = 0
+            if is_expiry and p_vg == "SLOW":
+                score = 0   # on expiry: SLOW OI ignored, need at least MODERATE
             sig = ""
             if score > 0:
                 if strike <= spot and p_chg < 0:
