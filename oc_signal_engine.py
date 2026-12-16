@@ -13,8 +13,8 @@ Additional market-wide indicators:
   IV Skew     — ATM PE IV - CE IV; fear premium direction
 
 Expiry day mode (auto-detected via expiry_day flag in reading):
-  Synth premium skipped (put-call parity breaks near expiry)
-  Vol PCR weight doubled (primary expiry signal)
+  Synth premium at half weight (time decay unreliable, direction still valid)
+  Vol PCR direction-context aware: surge while falling = panic put BUYING (bearish)
   Only AGGRESSIVE OI+Volume strikes count
 """
 from typing import Optional
@@ -163,23 +163,27 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
             "text": "Waiting for second reading to compare OI changes…"})
         return result
 
-    # --- Synth fut premium (skipped on expiry — put-call parity breaks near expiry) ---
+    prev_spot    = previous.get("spot", spot)
+    spot_falling = spot < prev_spot - 2   # 2+ pts down = selling pressure this interval
+    spot_rising  = spot > prev_spot + 2   # 2+ pts up  = buying pressure this interval
+
+    # --- Synth fut premium (half weight on expiry — time decay unreliable but direction valid) ---
     prev_prem   = previous.get("synth_premium", synth_prem)
     prem_change = round(synth_prem - prev_prem, 2)
     result["levels"]["premium_change"] = prem_change
 
-    if not is_expiry:
-        if prem_change > SYNTH_EXPAND_THRESH:
-            result["bullets"].append({"type": "BULLISH", "vol_grade": "",
-                "text": f"Synth premium expanding +{prem_change:.1f} pts ({prev_prem:.0f}→{synth_prem:.0f})"})
-            bull += _SCORE["synth_expand"]
-        elif prem_change < SYNTH_CONTRACT_THRESH:
-            result["bullets"].append({"type": "BEARISH", "vol_grade": "",
-                "text": f"Synth premium contracting {prem_change:.1f} pts ({prev_prem:.0f}→{synth_prem:.0f})"})
-            bear += _SCORE["synth_contract"]
-        else:
-            result["bullets"].append({"type": "NEUTRAL", "vol_grade": "",
-                "text": f"Synth premium flat {prem_change:+.1f} pts ({synth_prem:.0f})"})
+    prem_weight = 1 if is_expiry else _SCORE["synth_expand"]
+    if prem_change > SYNTH_EXPAND_THRESH:
+        result["bullets"].append({"type": "BULLISH", "vol_grade": "",
+            "text": f"Synth premium expanding +{prem_change:.1f} pts ({prev_prem:.0f}→{synth_prem:.0f})"})
+        bull += prem_weight
+    elif prem_change < SYNTH_CONTRACT_THRESH:
+        result["bullets"].append({"type": "BEARISH", "vol_grade": "",
+            "text": f"Synth premium contracting {prem_change:.1f} pts ({prev_prem:.0f}→{synth_prem:.0f})"})
+        bear += prem_weight
+    else:
+        result["bullets"].append({"type": "NEUTRAL", "vol_grade": "",
+            "text": f"Synth premium flat {prem_change:+.1f} pts ({synth_prem:.0f})"})
 
     # --- IVP ---
     curr_ivp = current.get("ivp_proxy", 0)
@@ -194,25 +198,36 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
             "text": f"IV rising ({prev_ivp:.1f}→{curr_ivp:.1f}) — fear increasing"})
         bear += _SCORE["iv_rising"]
 
-    # --- Volume PCR (put vol / call vol) — works all days, primary on expiry ---
+    # --- Volume PCR (put vol / call vol) — direction-context aware ---
+    # High put volume in a FALLING market = panic PUT BUYING (bearish), not support writing.
+    # High put volume in a STABLE/RISING market = PUT WRITING (bullish floor building).
     vol_pcr = _compute_vol_pcr(strikes, spot)
     if vol_pcr is not None:
         result["levels"]["vol_pcr"] = vol_pcr
-        pcr_mult = 2 if is_expiry else 1   # double weight on expiry day
         if vol_pcr > VOL_PCR_STRONG_BULL:
-            bull += _SCORE["vol_pcr_strong"] * pcr_mult
-            result["bullets"].append({"type": "BULLISH", "vol_grade": "",
-                "text": f"Vol PCR {vol_pcr:.2f} — put volume dominant → buyers protecting floor"})
+            if spot_falling:
+                bear += _SCORE["vol_pcr_mild"]
+                result["bullets"].append({"type": "BEARISH", "vol_grade": "",
+                    "text": f"Vol PCR {vol_pcr:.2f} ⚠ put surge while falling → panic buying, not floor"})
+            else:
+                bull += _SCORE["vol_pcr_strong"]
+                result["bullets"].append({"type": "BULLISH", "vol_grade": "",
+                    "text": f"Vol PCR {vol_pcr:.2f} — put volume dominant → buyers protecting floor"})
         elif vol_pcr > VOL_PCR_MILD_BULL:
-            bull += _SCORE["vol_pcr_mild"] * pcr_mult
+            bull += _SCORE["vol_pcr_mild"]
             result["bullets"].append({"type": "BULLISH", "vol_grade": "",
                 "text": f"Vol PCR {vol_pcr:.2f} — slight put volume dominance"})
         elif vol_pcr < VOL_PCR_STRONG_BEAR:
-            bear += _SCORE["vol_pcr_strong"] * pcr_mult
-            result["bullets"].append({"type": "BEARISH", "vol_grade": "",
-                "text": f"Vol PCR {vol_pcr:.2f} — call volume dominant → sellers building ceiling"})
+            if spot_rising:
+                bull += _SCORE["vol_pcr_mild"]
+                result["bullets"].append({"type": "BULLISH", "vol_grade": "",
+                    "text": f"Vol PCR {vol_pcr:.2f} ⚠ call surge while rising → momentum, not ceiling"})
+            else:
+                bear += _SCORE["vol_pcr_strong"]
+                result["bullets"].append({"type": "BEARISH", "vol_grade": "",
+                    "text": f"Vol PCR {vol_pcr:.2f} — call volume dominant → sellers building ceiling"})
         elif vol_pcr < VOL_PCR_MILD_BEAR:
-            bear += _SCORE["vol_pcr_mild"] * pcr_mult
+            bear += _SCORE["vol_pcr_mild"]
             result["bullets"].append({"type": "BEARISH", "vol_grade": "",
                 "text": f"Vol PCR {vol_pcr:.2f} — slight call volume dominance"})
         else:
