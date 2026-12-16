@@ -242,9 +242,14 @@ function exportHistory(){
   fetch('/api/history')
     .then(r => r.json())
     .then(data => {
-      // Export only saved days (exclude the live "today" row)
-      const saved = data.filter(d => !d.live);
-      const blob = new Blob([JSON.stringify(saved, null, 2)], {type:'application/json'});
+      // Include today's live row in export (strip the live flag so it imports cleanly)
+      const exportData = data.map(d => {
+        if(!d.live) return d;
+        const copy = {...d};
+        delete copy.live;
+        return copy;
+      });
+      const blob = new Blob([JSON.stringify(exportData, null, 2)], {type:'application/json'});
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'trading_history_' + new Date().toISOString().slice(0,10) + '.json';
