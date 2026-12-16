@@ -276,6 +276,9 @@ def _poll_once():
             "text":       f"{emoji} {hit['side']} {hit_type} @ {hit.get('exit_price',0):.2f} | "
                           f"P&L: {'+'if pnl>=0 else ''}{pnl:.0f}",
         })
+    # Reset signal dedup when a trade closes so re-entry can trigger on next BUY/SELL signal
+    if sl_hits:
+        _last_signal_overall = "NEUTRAL"
 
     # Update unrealised P&L on open paper trades
     _executor.update_unrealised(ltp_map)
@@ -339,7 +342,6 @@ def _poll_once():
         and new_overall != _last_signal_overall
         and new_overall != "NEUTRAL"
     ):
-        _last_signal_overall = new_overall
         result = _executor.on_signal(
             overall    = new_overall,
             confidence = signal["confidence"],
@@ -351,6 +353,11 @@ def _poll_once():
             atm_pe_vol = atm_pe_vol,
         )
         if result:
+            skip_reason = result.get("reason", "")
+            # Lock dedup only if order placed OR position already exists.
+            # Skips for "outside window" or "Done for the day" allow retrying on next poll.
+            if not result.get("skipped") or "already open" in skip_reason or "Max" in skip_reason:
+                _last_signal_overall = new_overall
             _signal_log.append({
                 "ts":         reading["ts"],
                 "overall":    "ORDER",
@@ -598,6 +605,17 @@ def api_done_for_day():
         _state["auto_trade"] = False
     _save_day_to_history(_executor)
     return jsonify({"status": "done", "message": "No more orders today"})
+
+
+@app.route("/api/reset_day", methods=["POST"])
+def api_reset_day():
+    """Clear done-for-day flag so trading can resume (e.g. after overnight rollover)."""
+    global _auto_trade_enabled
+    _executor.new_day()
+    _auto_trade_enabled = False   # user still needs to explicitly re-enable auto-trade
+    with _lock:
+        _state["auto_trade"] = False
+    return jsonify({"status": "ok", "message": "Day reset — enable auto-trade to resume"})
 
 
 @app.route("/api/update_token", methods=["POST"])
