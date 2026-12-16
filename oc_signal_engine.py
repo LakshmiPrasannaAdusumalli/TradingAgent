@@ -55,7 +55,7 @@ _SCORE = {
 
 
 def _vol_grade(vol: int, oi_L: float) -> str:
-    """Grade writing activity at a strike based on volume vs OI ratio."""
+    """Grade writing activity: vol = contracts THIS interval, oi_L = OI change THIS interval (Lakhs)."""
     if oi_L <= 0 or vol <= 0:
         return "SLOW"
     # oi is in Lakhs; vol is in contracts — convert oi to contracts for ratio
@@ -272,11 +272,12 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
         prev_d = prev_strikes.get(strike, {})
 
         # ---- Call OI ----
-        c_curr = curr_d.get("call_oi", 0)
-        c_prev = prev_d.get("call_oi", 0)
-        c_chg  = round(c_curr - c_prev, 1)
-        c_vol  = curr_d.get("call_vol", 0)
-        c_vg   = _vol_grade(c_vol, c_curr)
+        c_curr      = curr_d.get("call_oi", 0)
+        c_prev      = prev_d.get("call_oi", 0)
+        c_chg       = round(c_curr - c_prev, 1)
+        c_vol_cum   = curr_d.get("call_vol", 0)
+        c_vol_delta = max(c_vol_cum - prev_d.get("call_vol", 0), 0)  # contracts THIS interval
+        c_vg        = _vol_grade(c_vol_delta, abs(c_chg))             # interval vol vs OI spike
 
         if abs(c_chg) >= OI_CHANGE_THRESH:
             score = _quadrant_score(c_vg)
@@ -286,7 +287,7 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
             if score > 0:
                 if strike >= spot and c_chg < 0:
                     sig = "BULLISH"
-                    label = _covering_label("CE", strike, c_chg, c_vg, c_vol)
+                    label = _covering_label("CE", strike, c_chg, c_vg, c_vol_delta)
                     result["bullets"].append({"type": "BULLISH", "vol_grade": c_vg, "text": label})
                     bull += score
                 elif strike >= spot and c_chg > 0:
@@ -297,15 +298,16 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
             result["oi_changes"].append({
                 "strike": strike, "side": "CE",
                 "prev": c_prev, "curr": c_curr, "change": c_chg,
-                "vol": c_vol, "vol_grade": c_vg, "signal": sig,
+                "vol": c_vol_delta, "vol_grade": c_vg, "signal": sig,
             })
 
         # ---- Put OI ----
-        p_curr = curr_d.get("put_oi", 0)
-        p_prev = prev_d.get("put_oi", 0)
-        p_chg  = round(p_curr - p_prev, 1)
-        p_vol  = curr_d.get("put_vol", 0)
-        p_vg   = _vol_grade(p_vol, p_curr)
+        p_curr      = curr_d.get("put_oi", 0)
+        p_prev      = prev_d.get("put_oi", 0)
+        p_chg       = round(p_curr - p_prev, 1)
+        p_vol_cum   = curr_d.get("put_vol", 0)
+        p_vol_delta = max(p_vol_cum - prev_d.get("put_vol", 0), 0)  # contracts THIS interval
+        p_vg        = _vol_grade(p_vol_delta, abs(p_chg))             # interval vol vs OI spike
 
         if abs(p_chg) >= OI_CHANGE_THRESH:
             score = _quadrant_score(p_vg)
@@ -315,7 +317,7 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
             if score > 0:
                 if strike <= spot and p_chg < 0:
                     sig = "BEARISH"
-                    label = _covering_label("PE", strike, p_chg, p_vg, p_vol)
+                    label = _covering_label("PE", strike, p_chg, p_vg, p_vol_delta)
                     result["bullets"].append({"type": "BEARISH", "vol_grade": p_vg, "text": label})
                     bear += score
                 elif strike <= spot and p_chg > 0:
@@ -331,7 +333,7 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
             result["oi_changes"].append({
                 "strike": strike, "side": "PE",
                 "prev": p_prev, "curr": p_curr, "change": p_chg,
-                "vol": p_vol, "vol_grade": p_vg, "signal": sig,
+                "vol": p_vol_delta, "vol_grade": p_vg, "signal": sig,
             })
 
     # --- Overall ---
