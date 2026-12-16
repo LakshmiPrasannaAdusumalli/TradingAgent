@@ -375,8 +375,9 @@ def _is_weekday() -> bool:
 
 
 def _background_loop():
-    backoff   = 0
-    first_run = True  # poll once on startup (weekdays only) to populate display
+    backoff        = 0
+    first_run      = True  # poll once on startup (weekdays only) to populate display
+    _last_loop_date = ""   # track date to detect new trading day
 
     while True:
         in_market = _in_market_hours()
@@ -385,6 +386,19 @@ def _background_loop():
         if not _is_weekday():
             time.sleep(300)
             continue
+
+        # New trading day detection — reset executor state at day boundary
+        today = _now_ist().strftime("%Y-%m-%d")
+        if today != _last_loop_date:
+            if _last_loop_date:   # not first ever run — genuine day change
+                _executor.new_day()
+                _signal_log.append({
+                    "ts":         _now_ist().strftime("%H:%M:%S"),
+                    "overall":    "INFO",
+                    "confidence": "",
+                    "text":       f"New trading day {today} — session reset",
+                })
+            _last_loop_date = today
 
         # Outside market hours on weekdays: one startup fetch, then pause
         if not in_market:
@@ -630,9 +644,14 @@ def api_history_import():
         return jsonify({"error": "expected a JSON array"}), 400
     try:
         os.makedirs(_DATA_DIR, exist_ok=True)
+        # Deduplicate by date — keep last occurrence of each date
+        seen = {}
+        for entry in data:
+            seen[entry.get("date", "")] = entry
+        deduped = list(seen.values())
         with open(_HISTORY_FILE, "w") as f:
-            json.dump(data, f, indent=2)
-        return jsonify({"ok": True, "entries": len(data)})
+            json.dump(deduped, f, indent=2)
+        return jsonify({"ok": True, "entries": len(deduped)})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

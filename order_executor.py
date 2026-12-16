@@ -64,6 +64,12 @@ class OrderExecutor:
     def reset_day(self) -> None:
         self._done_for_day = False
 
+    def new_day(self) -> None:
+        """Call at midnight/day boundary — clears yesterday's state completely."""
+        self._done_for_day = False
+        self._orders       = []
+        self._open_trades  = []  # yesterday's options have expired
+
     def is_done(self) -> bool:
         return self._done_for_day
 
