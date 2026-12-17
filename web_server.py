@@ -381,10 +381,56 @@ def _is_weekday() -> bool:
     return _now_ist().weekday() < 5
 
 
+def _fast_cmp_poll():
+    """Fast path: refresh LTP only for open trades, check SL/target, update unrealised P&L.
+
+    Uses Dhan market-feed endpoint (lightweight) instead of the full option chain.
+    Runs every 5 s; full option-chain + signal poll runs every 20 s.
+    """
+    global _last_signal_overall
+    open_trades = _executor.open_trades()
+    if not open_trades:
+        return
+
+    sec_ids = [t["instrument_key"] for t in open_trades if t.get("instrument_key")]
+    if not sec_ids:
+        return
+
+    try:
+        client  = DhanClient(Config.DHAN_CLIENT_ID, Config.DHAN_ACCESS_TOKEN)
+        ltp_map = client.get_ltp_batch(sec_ids)
+    except Exception:
+        with _lock:
+            ltp_map = dict(_state.get("ltp_map", {}))
+
+    if not ltp_map:
+        return
+
+    sl_hits = _executor.check_paper_sl(ltp_map)
+    for hit in sl_hits:
+        pnl      = hit.get("realised_pnl", 0)
+        hit_type = hit.get("status", "SL_HIT")
+        emoji    = "✓" if hit_type == "TARGET_HIT" else "✗"
+        _signal_log.append({
+            "ts":         hit.get("exit_time", _now_ist().strftime("%H:%M:%S")),
+            "overall":    hit_type,
+            "confidence": "PAPER",
+            "text":       f"{emoji} {hit['side']} {hit_type} @ {hit.get('exit_price',0):.2f} | "
+                          f"P&L: {'+'if pnl>=0 else ''}{pnl:.0f}",
+        })
+    if sl_hits:
+        _last_signal_overall = "NEUTRAL"   # allow re-entry after trade closes
+
+    _executor.update_unrealised(ltp_map)
+
+
 def _background_loop():
-    backoff        = 0
-    first_run      = True  # poll once on startup (weekdays only) to populate display
-    _last_loop_date = ""   # track date to detect new trading day
+    backoff            = 0
+    first_run          = True  # one startup poll outside market hours to populate display
+    _last_loop_date    = ""
+    _last_signal_time  = 0.0   # epoch timestamp of last full option-chain poll
+    SIGNAL_INTERVAL    = 20    # seconds between full option-chain / signal polls
+    CMP_INTERVAL       = 5     # seconds between fast CMP / SL polls
 
     while True:
         in_market = _in_market_hours()
@@ -407,44 +453,58 @@ def _background_loop():
                 })
             _last_loop_date = today
 
-        # Outside market hours on weekdays: one startup fetch, then pause
+        # Outside market hours on weekdays: one startup fetch, then long pause
         if not in_market:
             if first_run:
                 first_run = False
-            else:
-                with _lock:
-                    _state["error"] = None
-                time.sleep(300)
-                continue
+                try:
+                    _poll_once()
+                except Exception:
+                    pass
+            with _lock:
+                _state["error"] = None
+            time.sleep(300)
+            continue
 
         first_run = False
 
-        if backoff > 0:
-            time.sleep(backoff)
-            backoff = 0
+        # ---- Fast path: CMP + SL (every 5 s) ----
         try:
-            _poll_once()
-        except Exception as e:
-            err = str(e)
-            with _lock:
-                _state["error"] = err
-            if "429" in err:
-                backoff = 60
-                _signal_log.append({
-                    "ts":         _now_ist().strftime("%H:%M:%S"),
-                    "overall":    "WARN",
-                    "confidence": "",
-                    "text":       "Dhan 429 rate-limit — pausing 60 s",
-                })
-            elif "401" in err:
-                backoff = 30
-                _signal_log.append({
-                    "ts":         _now_ist().strftime("%H:%M:%S"),
-                    "overall":    "WARN",
-                    "confidence": "",
-                    "text":       "Dhan 401 auth failed — update token via 🔑 Token button",
-                })
-        time.sleep(3)
+            _fast_cmp_poll()
+        except Exception:
+            pass
+
+        # ---- Slow path: full option-chain + signals (every 20 s) ----
+        now_ts = time.time()
+        if now_ts - _last_signal_time >= SIGNAL_INTERVAL:
+            if backoff > 0:
+                time.sleep(backoff)
+                backoff = 0
+            try:
+                _poll_once()
+                _last_signal_time = now_ts
+            except Exception as e:
+                err = str(e)
+                with _lock:
+                    _state["error"] = err
+                if "429" in err:
+                    backoff = 60
+                    _signal_log.append({
+                        "ts":         _now_ist().strftime("%H:%M:%S"),
+                        "overall":    "WARN",
+                        "confidence": "",
+                        "text":       "Dhan 429 rate-limit — pausing 60 s",
+                    })
+                elif "401" in err:
+                    backoff = 30
+                    _signal_log.append({
+                        "ts":         _now_ist().strftime("%H:%M:%S"),
+                        "overall":    "WARN",
+                        "confidence": "",
+                        "text":       "Dhan 401 auth failed — update token via 🔑 Token button",
+                    })
+
+        time.sleep(CMP_INTERVAL)
 
 
 # ------------------------------------------------------------------ #

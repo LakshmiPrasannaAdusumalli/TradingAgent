@@ -184,6 +184,28 @@ class DhanClient:
     # Spot price
     # ---------------------------------------------------------------- #
 
+    def get_ltp_batch(self, security_ids: list) -> dict:
+        """Fast LTP for a list of NSE_FNO option security IDs. Returns {str(id): ltp}."""
+        ids = []
+        for s in security_ids:
+            try:
+                ids.append(int(s))
+            except (TypeError, ValueError):
+                pass
+        if not ids:
+            return {}
+        try:
+            resp = self._post("/marketfeed/ltp", {"NSE_FNO": ids})
+            raw  = resp.get("data", {}).get("NSE_FNO", {})
+            result = {}
+            for k, v in raw.items():
+                ltp = v.get("last_price") or v.get("ltp") or v.get("LTP")
+                if ltp:
+                    result[str(k)] = float(ltp)
+            return result
+        except Exception:
+            return {}
+
     def get_spot(self) -> float:
         # Use underlying LTP cached from the last option chain call (no extra API call)
         if self.last_underlying_ltp:
