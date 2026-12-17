@@ -30,15 +30,14 @@ VOL_OI_AGGRESSIVE = 0.30   # >30% of OI traded → aggressive (OI+Vol confirmed)
 VOL_OI_MODERATE   = 0.10   # 10-30% → moderate confirmation
 # <10% → SLOW: OI alone without volume = noise, score 0
 
-# ---- PCR thresholds ----
+# ---- PCR thresholds (calibrated for Indian market — put OI is structurally dominant) ----
 VOL_PCR_STRONG_BULL = 1.5   # put vol >> call vol → strong bullish
-VOL_PCR_MILD_BULL   = 1.2
-VOL_PCR_MILD_BEAR   = 0.9
-VOL_PCR_STRONG_BEAR = 0.7   # call vol >> put vol → strong bearish
+VOL_PCR_MILD_BULL   = 1.35  # raised from 1.2 — avoids firing on routine put writer activity
+VOL_PCR_MILD_BEAR   = 0.80  # lowered from 0.9 — requires real call vol dominance
+VOL_PCR_STRONG_BEAR = 0.65  # lowered from 0.7 — sellers building ceiling
 
-OI_PCR_BULL = 1.4   # put OI dominant → support building
-OI_PCR_BEAR = 0.7   # call OI dominant → resistance building
-
+OI_PCR_BULL = 1.8   # raised from 1.4 — Indian market baseline is 1.4-1.7, only score extremes
+OI_PCR_BEAR = 0.55  # lowered from 0.7 — only score when call OI very dominant
 IV_SKEW_THRESH = 3.0  # ATM PE IV - CE IV > 3 = put fear; < -3 = call fear
 
 # Signal score weights
@@ -234,18 +233,33 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
             result["bullets"].append({"type": "NEUTRAL", "vol_grade": "",
                 "text": f"Vol PCR {vol_pcr:.2f} — balanced"})
 
-    # --- OI PCR (put OI / call OI) ---
-    oi_pcr = _compute_oi_pcr(strikes, spot)
+    # --- OI PCR (put OI / call OI) — score on CHANGE, not static level ---
+    # Indian market is structurally put-OI-dominant (1.4-1.7 baseline), so absolute
+    # level is not a useful signal. Score when OI PCR moves meaningfully.
+    oi_pcr      = _compute_oi_pcr(strikes,      spot)
+    prev_oi_pcr = _compute_oi_pcr(prev_strikes, prev_spot)
     if oi_pcr is not None:
         result["levels"]["oi_pcr"] = oi_pcr
-        if oi_pcr > OI_PCR_BULL:
-            bull += _SCORE["oi_pcr"]
-            result["bullets"].append({"type": "BULLISH", "vol_grade": "",
-                "text": f"OI PCR {oi_pcr:.2f} — put OI dominant → support building"})
-        elif oi_pcr < OI_PCR_BEAR:
-            bear += _SCORE["oi_pcr"]
-            result["bullets"].append({"type": "BEARISH", "vol_grade": "",
-                "text": f"OI PCR {oi_pcr:.2f} — call OI dominant → resistance building"})
+        if prev_oi_pcr is not None:
+            oi_pcr_delta = round(oi_pcr - prev_oi_pcr, 3)
+            if oi_pcr_delta > 0.08:   # put OI building faster than call OI → support forming
+                bull += _SCORE["oi_pcr"]
+                result["bullets"].append({"type": "BULLISH", "vol_grade": "",
+                    "text": f"OI PCR rising {prev_oi_pcr:.2f}→{oi_pcr:.2f} — put OI accumulating"})
+            elif oi_pcr_delta < -0.08:  # call OI building / put OI eroding → resistance forming
+                bear += _SCORE["oi_pcr"]
+                result["bullets"].append({"type": "BEARISH", "vol_grade": "",
+                    "text": f"OI PCR falling {prev_oi_pcr:.2f}→{oi_pcr:.2f} — put OI eroding"})
+        else:
+            # First reading — fall back to extreme absolute levels
+            if oi_pcr > OI_PCR_BULL:
+                bull += _SCORE["oi_pcr"]
+                result["bullets"].append({"type": "BULLISH", "vol_grade": "",
+                    "text": f"OI PCR {oi_pcr:.2f} — put OI strongly dominant → support"})
+            elif oi_pcr < OI_PCR_BEAR:
+                bear += _SCORE["oi_pcr"]
+                result["bullets"].append({"type": "BEARISH", "vol_grade": "",
+                    "text": f"OI PCR {oi_pcr:.2f} — call OI strongly dominant → resistance"})
 
     # --- IV Skew (ATM PE IV - CE IV) ---
     atm_ce_iv, atm_pe_iv = _get_atm_iv(strikes, spot)
