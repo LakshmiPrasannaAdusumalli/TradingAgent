@@ -163,6 +163,7 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
         return result
 
     prev_spot    = previous.get("spot", spot)
+    prev_strikes = previous.get("strikes", {})
     spot_falling = spot < prev_spot - 2   # 2+ pts down = selling pressure this interval
     spot_rising  = spot > prev_spot + 2   # 2+ pts up  = buying pressure this interval
 
@@ -276,7 +277,6 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
                 "text": f"IV Skew {iv_skew:.1f} — call fear premium → upside breakout risk"})
 
     # --- OI + Volume changes at key strikes (four-quadrant) ---
-    prev_strikes = previous.get("strikes", {})
     focus_range  = 500
 
     for strike in sorted(strikes.keys()):
