@@ -21,9 +21,9 @@ from typing import Optional
 
 
 # ---- OI thresholds ----
-SYNTH_EXPAND_THRESH   =  5.0   # premium change > +5 pts = bullish
-SYNTH_CONTRACT_THRESH = -5.0
-OI_CHANGE_THRESH      =  2.0   # OI change > 2L = significant
+SYNTH_EXPAND_THRESH   =  3.0   # lowered from 5.0 — catches synth moves during 50-pt spot runs
+SYNTH_CONTRACT_THRESH = -3.0
+OI_CHANGE_THRESH      =  1.0   # lowered from 2.0 — catches smaller Dhan batch refreshes
 
 # ---- Volume/OI thresholds ----
 VOL_OI_AGGRESSIVE = 0.30   # >30% of OI traded → aggressive (OI+Vol confirmed)
@@ -103,7 +103,7 @@ def _get_atm_iv(strikes: dict, spot: float):
     return d.get("call_iv", 0.0), d.get("put_iv", 0.0)
 
 
-def compute_signals(current: dict, previous: Optional[dict]) -> dict:
+def compute_signals(current: dict, previous: Optional[dict], anchor: Optional[dict] = None) -> dict:
     """
     current/previous shape (from web_server._make_reading()):
         spot, synth_fut, synth_premium,
@@ -166,6 +166,28 @@ def compute_signals(current: dict, previous: Optional[dict]) -> dict:
     prev_strikes = previous.get("strikes", {})
     spot_falling = spot < prev_spot - 2   # 2+ pts down = selling pressure this interval
     spot_rising  = spot > prev_spot + 2   # 2+ pts up  = buying pressure this interval
+
+    # --- Spot momentum (multi-interval window via anchor ~2 min ago) ---
+    if anchor is not None:
+        anchor_spot = anchor.get("spot", spot)
+        spot_move   = round(spot - anchor_spot, 1)
+        if spot_move >= 25:
+            bull += 2
+            result["bullets"].append({"type": "BULLISH", "vol_grade": "",
+                "text": f"Spot momentum +{spot_move:.0f} pts over ~2 min → strong uptrend"})
+        elif spot_move >= 10:
+            bull += 1
+            result["bullets"].append({"type": "BULLISH", "vol_grade": "",
+                "text": f"Spot momentum +{spot_move:.0f} pts over ~2 min → uptrend"})
+        elif spot_move <= -25:
+            bear += 2
+            result["bullets"].append({"type": "BEARISH", "vol_grade": "",
+                "text": f"Spot momentum {spot_move:.0f} pts over ~2 min → strong downtrend"})
+        elif spot_move <= -10:
+            bear += 1
+            result["bullets"].append({"type": "BEARISH", "vol_grade": "",
+                "text": f"Spot momentum {spot_move:.0f} pts over ~2 min → downtrend"})
+
 
     # --- Synth fut premium (half weight on expiry — time decay unreliable but direction valid) ---
     prev_prem   = previous.get("synth_premium", synth_prem)

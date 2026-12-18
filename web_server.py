@@ -126,7 +126,7 @@ _state = {
     "error":           None,
 }
 
-_readings:  deque = deque(maxlen=2)
+_readings:  deque = deque(maxlen=10)  # 10 × 20s = ~3.3 min window for momentum
 _tracker    = PositionTracker()
 _signal_log = deque(maxlen=50)
 
@@ -242,8 +242,9 @@ def _poll_once():
     reading["expiry_day"] = (_now_ist().weekday() == 1)  # Tuesday = NIFTY weekly expiry
     _readings.append(reading)
 
-    prev   = _readings[-2] if len(_readings) == 2 else None
-    signal = compute_signals(reading, prev)
+    prev   = _readings[-2] if len(_readings) >= 2 else None
+    anchor = _readings[0]  if len(_readings) >= 6 else None   # ~2-min momentum baseline
+    signal = compute_signals(reading, prev, anchor)
     top_oi = top_oi_strikes(reading["strikes"], spot)
 
     # Build ltp_map {security_id: ltp} and vol_map for paper trading
@@ -910,8 +911,9 @@ Return ONLY valid JSON. Unknown fields → null."""
             "ivp_proxy":     (parsed.get("atm_ce_ltp") or 0) + (parsed.get("atm_pe_ltp") or 0),
         }
         _readings.append(reading)
-        prev   = _readings[-2] if len(_readings) == 2 else None
-        signal = compute_signals(reading, prev)
+        prev   = _readings[-2] if len(_readings) >= 2 else None
+        anchor = _readings[0]  if len(_readings) >= 6 else None
+        signal = compute_signals(reading, prev, anchor)
         parsed["signal"] = signal
 
     return jsonify(parsed)
