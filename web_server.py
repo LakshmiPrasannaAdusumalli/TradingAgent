@@ -366,7 +366,8 @@ def _poll_once():
                 "text":       str(result),
             })
     elif new_overall == "NEUTRAL":
-        _last_signal_overall = "NEUTRAL"
+        if not _executor.open_trades():
+            _last_signal_overall = "NEUTRAL"
 
 
 def _in_market_hours() -> bool:

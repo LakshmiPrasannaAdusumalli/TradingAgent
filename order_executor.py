@@ -145,6 +145,8 @@ class OrderExecutor:
         if overall == "BUY":
             if any(t["side"] == "CE" for t in self._open_trades):
                 return {"skipped": True, "reason": "CE already open"}
+            if any(t["side"] == "PE" for t in self._open_trades):
+                return {"skipped": True, "reason": "PE open — one direction at a time"}
             if not atm_ce_key:
                 return {"skipped": True, "reason": "ATM CE security_id not available"}
             return self._enter("CE", atm_ce_key, atm_ce_ltp, LOT_SIZE, atm_ce_vol)
@@ -152,6 +154,8 @@ class OrderExecutor:
         if overall == "SELL":
             if any(t["side"] == "PE" for t in self._open_trades):
                 return {"skipped": True, "reason": "PE already open"}
+            if any(t["side"] == "CE" for t in self._open_trades):
+                return {"skipped": True, "reason": "CE open — one direction at a time"}
             if not atm_pe_key:
                 return {"skipped": True, "reason": "ATM PE security_id not available"}
             return self._enter("PE", atm_pe_key, atm_pe_ltp, LOT_SIZE, atm_pe_vol)
