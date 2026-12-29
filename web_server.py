@@ -431,7 +431,7 @@ def _background_loop():
     first_run          = True  # one startup poll outside market hours to populate display
     _last_loop_date    = ""
     _last_signal_time  = 0.0   # epoch timestamp of last full option-chain poll
-    SIGNAL_INTERVAL    = 20    # seconds between full option-chain / signal polls
+    SIGNAL_INTERVAL    = 40    # seconds between full option-chain / signal polls
     CMP_INTERVAL       = 5     # seconds between fast CMP / SL polls
 
     while True:
