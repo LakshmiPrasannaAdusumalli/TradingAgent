@@ -98,9 +98,10 @@ class OrderExecutor:
                 data = _json.load(f)
             if data.get("date") != _now_ist().strftime("%Y-%m-%d"):
                 return False  # yesterday's session — ignore
-            self._orders       = data.get("orders", [])
-            self._open_trades  = data.get("open_trades", [])
-            self._done_for_day = data.get("done_for_day", False)
+            self._orders      = data.get("orders", [])
+            self._open_trades = data.get("open_trades", [])
+            # Never restore done_for_day — always start each server session ready to trade
+            self._done_for_day = False
             return True
         except Exception:
             return False
@@ -134,8 +135,8 @@ class OrderExecutor:
             return None
         if self._done_for_day:
             return {"skipped": True, "reason": "Done for the day"}
-        if confidence not in ("HIGH", "VERY HIGH"):
-            return {"skipped": True, "reason": f"{confidence} confidence — only HIGH/VERY HIGH signals traded"}
+        if confidence not in ("VERY HIGH",):
+            return {"skipped": True, "reason": f"{confidence} confidence — only VERY HIGH signals traded"}
         if not _in_trade_window():
             return {"skipped": True, "reason": "Outside trade window (9:30–15:00)"}
         if len(self._open_trades) >= MAX_POSITIONS:
