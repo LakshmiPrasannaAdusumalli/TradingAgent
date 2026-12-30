@@ -354,13 +354,29 @@ def _poll_once():
         })
 
     new_overall = signal["overall"]
+
+    # Momentum alignment veto — don't trade against confirmed spot trend
+    trade_dir = confirmed_dir
+    if trade_dir != "NEUTRAL" and len(_readings) >= 6:
+        anchor_sp = _readings[0].get("spot", 0)
+        curr_sp   = reading.get("spot", 0)
+        sp_trend  = curr_sp - anchor_sp   # positive = rising, negative = falling
+        if trade_dir == "BUY"  and sp_trend < -15:
+            trade_dir = "NEUTRAL"   # spot fell 15+ pts — no CE entry against trend
+            _signal_log.append({"ts": reading["ts"], "overall": "SKIP", "confidence": "",
+                "text": f"BUY vetoed — spot trend {sp_trend:.0f} pts (falling) opposes CE entry"})
+        elif trade_dir == "SELL" and sp_trend > 15:
+            trade_dir = "NEUTRAL"   # spot rose 15+ pts — no PE entry against trend
+            _signal_log.append({"ts": reading["ts"], "overall": "SKIP", "confidence": "",
+                "text": f"SELL vetoed — spot trend +{sp_trend:.0f} pts (rising) opposes PE entry"})
+
     if (
         _auto_trade_enabled
-        and confirmed_dir != "NEUTRAL"
-        and confirmed_dir != _last_signal_overall
+        and trade_dir != "NEUTRAL"
+        and trade_dir != _last_signal_overall
     ):
         result = _executor.on_signal(
-            overall    = confirmed_dir,
+            overall    = trade_dir,
             confidence = signal["confidence"],
             atm_ce_key = reading["atm_ce_key"],
             atm_pe_key = reading["atm_pe_key"],
@@ -374,7 +390,7 @@ def _poll_once():
             # Lock dedup only if order placed OR position already exists.
             # Skips for "outside window" or "Done for the day" allow retrying on next poll.
             if not result.get("skipped") or "already open" in skip_reason or "Max" in skip_reason:
-                _last_signal_overall = confirmed_dir
+                _last_signal_overall = trade_dir
             _signal_log.append({
                 "ts":         reading["ts"],
                 "overall":    "ORDER",

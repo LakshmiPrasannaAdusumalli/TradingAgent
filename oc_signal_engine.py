@@ -168,22 +168,27 @@ def compute_signals(current: dict, previous: Optional[dict], anchor: Optional[di
     spot_rising  = spot > prev_spot + 2   # 2+ pts up  = buying pressure this interval
 
     # --- Spot momentum (multi-interval window via anchor ~2 min ago) ---
+    # Also derive macro trend context used later in Vol PCR scoring
+    falling_macro = False
+    rising_macro  = False
     if anchor is not None:
-        anchor_spot = anchor.get("spot", spot)
-        spot_move   = round(spot - anchor_spot, 1)
-        if spot_move >= 25:
+        anchor_spot   = anchor.get("spot", spot)
+        spot_move     = round(spot - anchor_spot, 1)
+        falling_macro = spot_move <= -12   # 12+ pts down over anchor window = clear downtrend
+        rising_macro  = spot_move >= 12    # 12+ pts up  over anchor window = clear uptrend
+        if spot_move >= 15:
             bull += 2
             result["bullets"].append({"type": "BULLISH", "vol_grade": "",
                 "text": f"Spot momentum +{spot_move:.0f} pts over ~2 min → strong uptrend"})
-        elif spot_move >= 10:
+        elif spot_move >= 8:
             bull += 1
             result["bullets"].append({"type": "BULLISH", "vol_grade": "",
                 "text": f"Spot momentum +{spot_move:.0f} pts over ~2 min → uptrend"})
-        elif spot_move <= -25:
+        elif spot_move <= -15:
             bear += 2
             result["bullets"].append({"type": "BEARISH", "vol_grade": "",
                 "text": f"Spot momentum {spot_move:.0f} pts over ~2 min → strong downtrend"})
-        elif spot_move <= -10:
+        elif spot_move <= -8:
             bear += 1
             result["bullets"].append({"type": "BEARISH", "vol_grade": "",
                 "text": f"Spot momentum {spot_move:.0f} pts over ~2 min → downtrend"})
@@ -227,10 +232,15 @@ def compute_signals(current: dict, previous: Optional[dict], anchor: Optional[di
     if vol_pcr is not None:
         result["levels"]["vol_pcr"] = vol_pcr
         if vol_pcr > VOL_PCR_STRONG_BULL:
-            if spot_falling:
-                bear += _SCORE["vol_pcr_mild"]
+            # Use macro trend (anchor-based) if available, else per-interval check
+            trend_down = falling_macro or spot_falling
+            trend_up   = rising_macro  or spot_rising
+            if trend_down:
+                # Panic put buying during downtrend — scale bear with PCR magnitude
+                pcr_bear = _SCORE["vol_pcr_strong"] if vol_pcr > 2.0 else _SCORE["vol_pcr_mild"]
+                bear += pcr_bear
                 result["bullets"].append({"type": "BEARISH", "vol_grade": "",
-                    "text": f"Vol PCR {vol_pcr:.2f} ⚠ put surge while falling → panic buying, not floor"})
+                    "text": f"Vol PCR {vol_pcr:.2f} ⚠ panic put buying during downtrend → {'strongly ' if vol_pcr > 2.0 else ''}bearish"})
             else:
                 bull += _SCORE["vol_pcr_strong"]
                 result["bullets"].append({"type": "BULLISH", "vol_grade": "",
@@ -240,7 +250,7 @@ def compute_signals(current: dict, previous: Optional[dict], anchor: Optional[di
             result["bullets"].append({"type": "BULLISH", "vol_grade": "",
                 "text": f"Vol PCR {vol_pcr:.2f} — slight put volume dominance"})
         elif vol_pcr < VOL_PCR_STRONG_BEAR:
-            if spot_rising:
+            if rising_macro or spot_rising:
                 bull += _SCORE["vol_pcr_mild"]
                 result["bullets"].append({"type": "BULLISH", "vol_grade": "",
                     "text": f"Vol PCR {vol_pcr:.2f} ⚠ call surge while rising → momentum, not ceiling"})
