@@ -129,6 +129,8 @@ _state = {
 _readings:  deque = deque(maxlen=10)  # 10 × 20s = ~3.3 min window for momentum
 _tracker    = PositionTracker()
 _signal_log = deque(maxlen=50)
+_signal_buf: deque = deque(maxlen=3)   # last 3 raw signal directions for confirmation
+CONFIRM_COUNT = 2                       # consecutive same-direction readings before trading
 
 
 # ------------------------------------------------------------------ #
@@ -245,6 +247,19 @@ def _poll_once():
     prev   = _readings[-2] if len(_readings) >= 2 else None
     anchor = _readings[0]  if len(_readings) >= 6 else None   # ~2-min momentum baseline
     signal = compute_signals(reading, prev, anchor)
+
+    # --- Signal confirmation: require CONFIRM_COUNT consecutive readings before trading ---
+    _signal_buf.append(signal["overall"])
+    recent_dirs  = list(_signal_buf)[-CONFIRM_COUNT:]
+    is_confirmed = (
+        len(recent_dirs) == CONFIRM_COUNT
+        and len(set(recent_dirs)) == 1
+        and recent_dirs[-1] != "NEUTRAL"
+    )
+    confirmed_dir         = recent_dirs[-1] if is_confirmed else "NEUTRAL"
+    signal["confirmed"]   = is_confirmed
+    signal["conf_streak"] = recent_dirs.count(signal["overall"])
+
     top_oi = top_oi_strikes(reading["strikes"], spot)
 
     # Build ltp_map {security_id: ltp} and vol_map for paper trading
@@ -280,6 +295,7 @@ def _poll_once():
     # Reset signal dedup when a trade closes so re-entry can trigger on next BUY/SELL signal
     if sl_hits:
         _last_signal_overall = "NEUTRAL"
+        _signal_buf.clear()   # restart confirmation streak after trade closes
 
     # Update unrealised P&L on open paper trades
     _executor.update_unrealised(ltp_map)
@@ -340,11 +356,11 @@ def _poll_once():
     new_overall = signal["overall"]
     if (
         _auto_trade_enabled
-        and new_overall != _last_signal_overall
-        and new_overall != "NEUTRAL"
+        and confirmed_dir != "NEUTRAL"
+        and confirmed_dir != _last_signal_overall
     ):
         result = _executor.on_signal(
-            overall    = new_overall,
+            overall    = confirmed_dir,
             confidence = signal["confidence"],
             atm_ce_key = reading["atm_ce_key"],
             atm_pe_key = reading["atm_pe_key"],
@@ -358,7 +374,7 @@ def _poll_once():
             # Lock dedup only if order placed OR position already exists.
             # Skips for "outside window" or "Done for the day" allow retrying on next poll.
             if not result.get("skipped") or "already open" in skip_reason or "Max" in skip_reason:
-                _last_signal_overall = new_overall
+                _last_signal_overall = confirmed_dir
             _signal_log.append({
                 "ts":         reading["ts"],
                 "overall":    "ORDER",
