@@ -346,11 +346,15 @@ def _poll_once():
         })
 
     if signal["overall"] != "NEUTRAL":
+        # Show the first bullet that matches the overall direction (not just bullets[0])
+        _dir_type = "BULLISH" if signal["overall"] == "BUY" else "BEARISH"
+        _matching = [b for b in signal["bullets"] if b.get("type") == _dir_type]
+        _log_text = _matching[0]["text"] if _matching else (signal["bullets"][0]["text"] if signal["bullets"] else "")
         _signal_log.append({
             "ts":         reading["ts"],
             "overall":    signal["overall"],
             "confidence": signal["confidence"],
-            "text":       signal["bullets"][0]["text"] if signal["bullets"] else "",
+            "text":       _log_text,
         })
 
     new_overall = signal["overall"]
@@ -454,6 +458,7 @@ def _fast_cmp_poll():
         })
     if sl_hits:
         _last_signal_overall = "NEUTRAL"   # allow re-entry after trade closes
+        _signal_buf.clear()                # clear confirmation streak so old cached BUY/SELL does not re-trigger
 
     _executor.update_unrealised(ltp_map)
 
